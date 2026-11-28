@@ -1,0 +1,4 @@
+﻿id,summary,status,owner,type,component,keywords,milestone,changetime
+61234,"Login: ""Lost your password?"" link ignores redirect_to, on multisite",new,,defect (bug),Login and Registration,has-patch good-first-bug,Future Release,2026-11-20T14:03:12Z
+60876,Typo in the docblock for wp_insert_post(),assigned,jdoe,enhancement,"Posts, Post Types",good-first-bug needs-patch,6.9,2026-10-02T08:41:55Z
+59110,Inconsistent spacing in Site Health screen,reopened,,defect (bug),Site Health,"good-first-bug, needs-testing",,2026-03-15T19:20:01Z
