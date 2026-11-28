@@ -27,7 +27,7 @@ const { __, sprintf } = require('@wordpress/i18n');
 const { LIGHT_BACKGROUND } = require('./theme.cjs');
 const { parseAttachments, secureTracUrl } = require('./trac-attachments.cjs');
 const { parseTicketInfo } = require('./trac-ticket-info.cjs');
-const { queryUrl, queryPageUrl, parseTicketCsv } = require('./trac-query.cjs');
+const { queryUrl, browseUrl, parseTicketCsv } = require('./trac-query.cjs');
 const { httpGet } = require('./github-prs');
 
 const TRAC_HOST = 'core.trac.wordpress.org';
@@ -232,7 +232,7 @@ async function fetchTicketList(view, deps = {}) {
 		const first = await readCsv();
 		if (first) return { status: 'ok', tickets: first };
 
-		const passed = await challenge(queryPageUrl(view), QUERY_READY_SELECTOR, 'Trac', deps);
+		const passed = await challenge(browseUrl(view), QUERY_READY_SELECTOR, 'Trac', deps);
 		if (passed.status !== 'ready') return { tickets: [], ...passed };
 
 		// Once only: a second refusal after a passed challenge is not one

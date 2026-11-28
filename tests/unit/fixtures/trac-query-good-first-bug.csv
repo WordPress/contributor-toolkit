@@ -1,4 +1,10 @@
-﻿id,summary,status,owner,type,component,keywords,milestone,changetime
-61234,"Login: ""Lost your password?"" link ignores redirect_to, on multisite",new,,defect (bug),Login and Registration,has-patch good-first-bug,Future Release,2026-11-20T14:03:12Z
-60876,Typo in the docblock for wp_insert_post(),assigned,jdoe,enhancement,"Posts, Post Types",good-first-bug needs-patch,6.9,2026-10-02T08:41:55Z
-59110,Inconsistent spacing in Site Health screen,reopened,,defect (bug),Site Health,"good-first-bug, needs-testing",,2026-03-15T19:20:01Z
+﻿id,summary,status,owner,type,component,keywords,milestone,time,changetime,description
+61234,"Login: ""Lost your password?"" link ignores redirect_to, on multisite",new,,defect (bug),Login and Registration,has-patch good-first-bug,Future Release,2026-03-02T09:15:40Z,2026-11-20T14:03:12Z,"On a multisite network, the ""Lost your password?"" link drops `redirect_to`.
+
+Steps to reproduce:
+1. Visit `wp-login.php?redirect_to=/wp-admin/`, then click the link.
+2. Reset the password.
+
+Expected: back at /wp-admin/, not the dashboard."
+60876,Typo in the docblock for wp_insert_post(),assigned,jdoe,enhancement,"Posts, Post Types",good-first-bug needs-patch,6.9,2025-12-11T17:02:03Z,2026-10-02T08:41:55Z,"The `@return` line says ""WP_Eror""."
+59110,Inconsistent spacing in Site Health screen,reopened,,defect (bug),Site Health,"good-first-bug, needs-testing",,2025-01-20T11:47:29Z,2026-03-15T19:20:01Z,

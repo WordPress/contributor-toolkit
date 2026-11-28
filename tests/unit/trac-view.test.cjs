@@ -200,7 +200,7 @@ test('openAndScrape: Trac\'s check shows the window, except in a hidden e2e run'
 
 // --- the ticket finder's lists (#745) ----------------------------------------
 
-const { queryUrl, queryPageUrl } = require('../../src/trac-query.cjs');
+const { queryUrl, browseUrl } = require('../../src/trac-query.cjs');
 
 const CSV = '\uFEFFid,summary,status,owner,type,component,keywords,milestone,changetime\r\n61234,A ticket,new,,defect (bug),General,good-first-bug,,2026-11-20T14:03:12Z\r\n';
 const CHALLENGE = '<!DOCTYPE html><html><body>Checking your browser…</body></html>';
@@ -264,7 +264,7 @@ test('fetchTicketList: the challenge page, then a CSV, is the list after exactly
 	assert.equal(trac.calls.length, 2);
 	assert.equal(challenge.calls.length, 1);
 	const [pageUrl, readySelector, , deps] = challenge.calls[0];
-	assert.equal(pageUrl, queryPageUrl('needs-testing'), 'the HTML query, not the CSV download');
+	assert.equal(pageUrl, browseUrl('needs-testing'), 'the HTML query, not the CSV download');
 	assert.equal(readySelector, 'form#query');
 	assert.equal(deps.hidden, true);
 	assert.equal(deps.backgroundColor, '#102030');
@@ -372,7 +372,7 @@ test('fetchTicketList: the challenge window is pinned, opens the results page, a
 
 		assert.equal(result.status, expected);
 		assert.equal(destroyed, true, `destroyed after ${expected}`);
-		assert.deepEqual(loaded, [queryPageUrl('good-first-bug')]);
+		assert.deepEqual(loaded, [browseUrl('good-first-bug')]);
 		assert.equal(made.length, 1);
 		assert.equal(made[0].webPreferences.sandbox, true);
 		assert.equal(made[0].webPreferences.contextIsolation, true);

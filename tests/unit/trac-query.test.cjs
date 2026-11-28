@@ -4,10 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { TICKET_VIEWS, queryPageUrl, queryUrl, parseTicketCsv } = require('../../src/trac-query.cjs');
+const { TICKET_VIEWS, DESCRIPTION_MAX_LENGTH, browseUrl, queryUrl, parseTicketCsv } = require('../../src/trac-query.cjs');
 const { secureTracUrl } = require('../../src/trac-attachments.cjs');
 
 const HEADER = 'id,summary,status,owner,type,component,keywords,milestone,changetime';
+const COLUMNS = ['id', 'summary', 'status', 'owner', 'type', 'component', 'keywords', 'milestone', 'time', 'changetime', 'description'];
 
 // --- the query --------------------------------------------------------------
 
@@ -24,38 +25,43 @@ test('queryUrl: each tab is a CSV query for its keyword, open tickets changed in
 		assert.equal(url.searchParams.get('desc'), '1');
 		assert.equal(url.searchParams.get('max'), '200');
 		assert.equal(url.searchParams.get('format'), 'csv');
-		assert.deepEqual(url.searchParams.getAll('col'), ['id', 'summary', 'status', 'owner', 'type', 'component', 'keywords', 'milestone', 'changetime']);
+		assert.deepEqual(url.searchParams.getAll('col'), COLUMNS, 'when it was opened and its description included');
 	}
 });
 
 // The availability rule is the filter module's, in one place; repeating it in
 // the query would hide tickets that rule should be the one to judge.
-test('queryUrl: the query does not narrow by owner or by the availability keywords, and never asks for the description', () => {
+test('queryUrl: the query does not narrow by owner or by the availability keywords', () => {
 	for (const view of TICKET_VIEWS) {
 		const url = new URL(queryUrl(view));
 		assert.equal(url.searchParams.has('owner'), false);
 		assert.deepEqual(url.searchParams.getAll('keywords'), [`~${view}`]);
-		assert.equal(url.searchParams.getAll('col').includes('description'), false);
 	}
 });
 
 test('queryUrl: the address is the secure Trac origin, unchanged by normalising it', () => {
 	for (const view of TICKET_VIEWS) {
 		assert.equal(secureTracUrl(queryUrl(view)), queryUrl(view));
-		assert.equal(secureTracUrl(queryPageUrl(view)), queryPageUrl(view));
+		assert.equal(secureTracUrl(browseUrl(view)), browseUrl(view));
 	}
 });
 
-test('queryPageUrl: the same query as Trac\'s results page, for the challenge window', () => {
-	const page = new URL(queryPageUrl('needs-patch'));
-	assert.equal(page.searchParams.has('format'), false);
-	assert.equal(`${queryPageUrl('needs-patch')}&format=csv`, queryUrl('needs-patch'));
+// "See all on Trac" opens the same query the list came from, as Trac's own
+// page, so what the contributor sees there is what the finder listed.
+test('browseUrl: each tab\'s query as Trac\'s results page, the same query as the CSV', () => {
+	for (const view of TICKET_VIEWS) {
+		const page = new URL(browseUrl(view));
+		assert.equal(page.origin + page.pathname, 'https://core.trac.wordpress.org/query');
+		assert.equal(page.searchParams.has('format'), false);
+		assert.equal(page.searchParams.get('keywords'), `~${view}`);
+		assert.equal(`${browseUrl(view)}&format=csv`, queryUrl(view));
+	}
 });
 
 test('queryUrl: anything that is not a tab has no query', () => {
 	for (const view of [undefined, null, '', 'close', 'GOOD-FIRST-BUG', 'good-first-bug&owner=x', 42, {}, ['needs-patch']]) {
 		assert.equal(queryUrl(view), null, String(view));
-		assert.equal(queryPageUrl(view), null, String(view));
+		assert.equal(browseUrl(view), null, String(view));
 	}
 });
 
@@ -77,10 +83,15 @@ test('parseTicketCsv: reads the fixture into ticket records', () => {
 		component: 'Login and Registration',
 		milestone: 'Future Release',
 		keywords: ['has-patch', 'good-first-bug'],
+		time: '2026-03-02T09:15:40Z',
 		changetime: '2026-11-20T14:03:12Z',
+		description: 'On a multisite network, the "Lost your password?" link drops `redirect_to`.\r\n\r\nSteps to reproduce:\r\n1. Visit `wp-login.php?redirect_to=/wp-admin/`, then click the link.\r\n2. Reset the password.\r\n\r\nExpected: back at /wp-admin/, not the dashboard.',
+		descriptionTruncated: false,
 		url: 'https://core.trac.wordpress.org/ticket/61234'
 	});
 	assert.equal(tickets[1].component, 'Posts, Post Types');
+	assert.equal(tickets[1].description, 'The `@return` line says "WP_Eror".');
+	assert.equal(tickets[2].description, '', 'an empty description');
 	assert.equal(tickets[1].owner, 'jdoe');
 	for (const ticket of tickets) assert.ok(ticket.keywords.includes('good-first-bug'));
 });
@@ -127,7 +138,10 @@ test('parseTicketCsv: columns are read by name, in any order, and unknown or mis
 		component: '',
 		milestone: '',
 		keywords: [],
+		time: '',
 		changetime: 't',
+		description: '',
+		descriptionTruncated: false,
 		url: 'https://core.trac.wordpress.org/ticket/11'
 	});
 	assert.equal('reporter' in ticket, false);
@@ -153,4 +167,49 @@ test('parseTicketCsv: Trac\'s challenge page, or anything else that is not a tic
 test('parseTicketCsv: a row whose id is not a positive integer is skipped', () => {
 	const text = [HEADER, ',No id', '0,Zero', '-3,Negative', '1.5,Fraction', 'abc,Letters', '12abc,Trailing', '', '13,Kept'].join('\n');
 	assert.deepEqual(parseTicketCsv(text).map((t) => [t.id, t.summary]), [[13, 'Kept']]);
+});
+
+// A description is free text: it holds line breaks, commas, quotes, and
+// lines that look like rows of the CSV around it. None of that may start a
+// row or shift a column.
+test('parseTicketCsv: a description with line breaks, commas, quotes and a line like a CSV row stays one field', () => {
+	const description = 'First line, with a comma.\r\nSecond line with "quotes".\n62000,Not a ticket,new,,defect (bug),General,needs-patch,,t,t,\nLast line.';
+	const quoted = `"${description.replace(/"/g, '""')}"`;
+	const text = `${COLUMNS.join(',')}\r\n14,Summary,new,,defect (bug),General,needs-patch,,t0,t1,${quoted}\r\n15,Next,new,,task (blessed),General,needs-patch,,t0,t1,\r\n`;
+
+	const tickets = parseTicketCsv(text);
+
+	assert.deepEqual(tickets.map((t) => t.id), [14, 15], 'the row-like line did not become ticket 62000');
+	assert.equal(tickets[0].description, description);
+	assert.equal(tickets[0].descriptionTruncated, false);
+	assert.equal(tickets[0].changetime, 't1');
+	assert.equal(tickets[1].type, 'task (blessed)');
+});
+
+test('parseTicketCsv: a description is cut to its limit and says so; one at the limit is whole', () => {
+	assert.equal(DESCRIPTION_MAX_LENGTH, 2000);
+	const row = (description) => parseTicketCsv(`id,description\n1,"${description}"\n`)[0];
+
+	const atLimit = row('a'.repeat(DESCRIPTION_MAX_LENGTH));
+	assert.equal(atLimit.description.length, DESCRIPTION_MAX_LENGTH);
+	assert.equal(atLimit.descriptionTruncated, false);
+
+	const over = row('a'.repeat(DESCRIPTION_MAX_LENGTH + 500));
+	assert.equal(over.description, 'a'.repeat(DESCRIPTION_MAX_LENGTH));
+	assert.equal(over.descriptionTruncated, true);
+});
+
+test('parseTicketCsv: a cut never splits an emoji in half', () => {
+	// The emoji is two UTF-16 units; its first sits on the last kept position.
+	const text = `${'a'.repeat(DESCRIPTION_MAX_LENGTH - 1)}\u{1F600}tail`;
+	const { description, descriptionTruncated } = parseTicketCsv(`id,description\n1,"${text}"\n`)[0];
+
+	assert.equal(descriptionTruncated, true);
+	assert.equal(description, 'a'.repeat(DESCRIPTION_MAX_LENGTH - 1));
+	assert.equal(description.isWellFormed(), true);
+
+	// One unit earlier, the whole emoji fits and is kept.
+	const fits = parseTicketCsv(`id,description\n1,"${'a'.repeat(DESCRIPTION_MAX_LENGTH - 2)}\u{1F600}tail"\n`)[0].description;
+	assert.equal(fits.length, DESCRIPTION_MAX_LENGTH);
+	assert.ok(fits.endsWith('\u{1F600}'));
 });

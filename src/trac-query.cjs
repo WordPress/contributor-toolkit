@@ -49,19 +49,25 @@ const QUERY_FILTERS = Object.freeze({
 });
 const KEYWORD_OPERATOR = '~';
 
-// The columns asked for, in Trac's names. `description` is left out on
-// purpose: it is the bulk of every row and the finder does not show it.
-const COLUMNS = Object.freeze(['id', 'summary', 'status', 'owner', 'type', 'component', 'keywords', 'milestone', 'changetime']);
+// The columns asked for, in Trac's names. `time` is when the ticket was
+// opened, for "Reported 8 months ago"; `description` is the bulk of every row,
+// asked for so the details panel can show the start of it (cut below).
+const COLUMNS = Object.freeze(['id', 'summary', 'status', 'owner', 'type', 'component', 'keywords', 'milestone', 'time', 'changetime', 'description']);
+
+// The most of a description a record carries. Enough to judge a ticket by;
+// the rest is a "Show more" away on Trac, and a cut keeps three tabs of 200
+// rows from filling the settings file the lists are kept in.
+const DESCRIPTION_MAX_LENGTH = 2000;
 
 /**
- * The address of a tab's query as Trac's HTML results page. This is the page
- * the challenge window opens, since the proof-of-work runs on a page and not
- * on a CSV download.
+ * The address of a tab's query as Trac's HTML results page: what the finder's
+ * "See all on Trac" link opens, and the page the challenge window loads, since
+ * the proof-of-work runs on a page and not on a CSV download.
  *
  * @param {string} view One of TICKET_VIEWS.
  * @return {string|null} Null for anything that is not a known tab.
  */
-function queryPageUrl(view) {
+function browseUrl(view) {
 	if (!TICKET_VIEWS.includes(view)) return null;
 	const params = new URLSearchParams();
 	params.append('keywords', `${KEYWORD_OPERATOR}${view}`);
@@ -77,7 +83,7 @@ function queryPageUrl(view) {
  * @return {string|null} Null for anything that is not a known tab.
  */
 function queryUrl(view) {
-	const page = queryPageUrl(view);
+	const page = browseUrl(view);
 	return page && `${page}&format=csv`;
 }
 
@@ -134,10 +140,25 @@ function splitKeywords(text) {
 }
 
 /**
+ * A description cut to DESCRIPTION_MAX_LENGTH, never between the two halves
+ * of a surrogate pair, which would leave half an emoji at the end.
+ *
+ * @param {string} text
+ * @return {{description: string, descriptionTruncated: boolean}}
+ */
+function cutDescription(text) {
+	if (text.length <= DESCRIPTION_MAX_LENGTH) return { description: text, descriptionTruncated: false };
+	let end = DESCRIPTION_MAX_LENGTH;
+	const last = text.charCodeAt(end - 1);
+	if (last >= 0xd800 && last <= 0xdbff) end--;
+	return { description: text.slice(0, end), descriptionTruncated: true };
+}
+
+/**
  * Reads Trac's CSV query export into ticket records.
  *
  * @param {string} text The response body.
- * @return {Array<{id: number, summary: string, status: string, owner: string, type: string, component: string, milestone: string, keywords: string[], changetime: string, url: string}>|null}
+ * @return {Array<{id: number, summary: string, status: string, owner: string, type: string, component: string, milestone: string, keywords: string[], time: string, changetime: string, description: string, descriptionTruncated: boolean, url: string}>|null}
  *   Null when the text is not a Trac ticket CSV (its first column is not
  *   `id`), which is how the caller tells Trac's challenge page from a query
  *   that found nothing; an empty array for the latter.
@@ -164,11 +185,13 @@ function parseTicketCsv(text) {
 			component: cell('component'),
 			milestone: cell('milestone'),
 			keywords: splitKeywords(cell('keywords')),
+			time: cell('time'),
 			changetime: cell('changetime'),
+			...cutDescription(cell('description')),
 			url: ticketUrl(id)
 		});
 	}
 	return tickets;
 }
 
-module.exports = { TICKET_VIEWS, queryPageUrl, queryUrl, parseTicketCsv };
+module.exports = { TICKET_VIEWS, DESCRIPTION_MAX_LENGTH, browseUrl, queryUrl, parseTicketCsv };
