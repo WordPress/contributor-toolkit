@@ -6979,34 +6979,193 @@ test('trac:fetch-attachment goes through trac-view', async () => {
 	assert.deepEqual(result, { ok: true, text: 'DIFF' });
 });
 
-// The ticket finder (#745): the tab reaches trac-view as given, with the
-// window options every Trac window gets, and its answer comes back unchanged.
-// Nothing is read from or written to the store here.
-test('trac:find-tickets goes through trac-view with the tab and the theme\'s colour', async () => {
-	const answer = { status: 'ok', tickets: [{ id: 61234, summary: 'A ticket' }] };
-	const fetchTicketList = spy(async () => answer);
-	const settings = fakeSettingsStore();
+/**
+ * main.js with the ticket finder's fetch replaced, over a settings double.
+ *
+ * @param {Function} fetchTicketList
+ * @param {Object}   [initial]       What the store holds to begin with.
+ * @return {{main: Object, settings: Object}}
+ */
+function finderMain(fetchTicketList, initial = {}) {
+	const settings = fakeSettingsStore(initial);
 	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trac-view': { fetchTicketList, openAndScrape: async () => ({}), fetchAttachment: async () => ({}) } } });
+	return { main, settings };
+}
+
+/**
+ * A fetch that answers only when the test says so, every pending call at
+ * once, so a read the handler should have shared shows as a second call
+ * rather than a hang.
+ *
+ * @return {{fetchTicketList: Function, answer: Function}}
+ */
+function heldFetch() {
+	const pending = [];
+	const fetchTicketList = spy(() => new Promise((resolve) => pending.push(resolve)));
+	const answer = async (result) => {
+		for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+		for (const resolve of pending.splice(0)) resolve(result);
+	};
+	return { fetchTicketList, answer };
+}
+
+const FINDER_TICKETS = [{ id: 61234, summary: 'A ticket' }];
+const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
+
+// The ticket finder (#745): the tab reaches trac-view as given, with the
+// window options every Trac window gets, and the list that answered is kept
+// under the tab's own key, whole, with when it was read.
+test('trac:find-tickets goes through trac-view with the tab and the theme\'s colour, and a success is kept and answered', async () => {
+	const fetchTicketList = spy(async () => ({ status: 'ok', tickets: FINDER_TICKETS }));
+	const { main, settings } = finderMain(fetchTicketList);
 
 	const result = await main.invoke('trac:find-tickets', 'needs-patch');
 
 	assert.deepEqual(fetchTicketList.calls, [['needs-patch', { backgroundColor: LIGHT_BACKGROUND, hidden: false }]]);
-	assert.deepEqual(result, answer);
+	assert.deepEqual(result, { ok: true, status: 'ok', checkedAt: result.checkedAt, tickets: FINDER_TICKETS });
+	assert.ok(Math.abs(Date.parse(result.checkedAt) - Date.now()) < 60_000, 'stamped with when it was read');
+	assert.deepEqual(settings.values['tracQuery:needs-patch'], { checkedAt: result.checkedAt, tickets: FINDER_TICKETS });
+	assert.equal(settings.values['tracQuery:good-first-bug'], undefined, 'only the tab that was read');
+});
+
+test('trac:find-tickets: a read that fails keeps the saved list in view with its failure, and does not replace it', async () => {
+	const saved = { checkedAt: minutesAgo(60), tickets: FINDER_TICKETS };
+	for (const failure of [{ status: 'challenge-timeout', tickets: [] }, { status: 'error', tickets: [], error: 'Trac did not send the ticket list. Try again in a moment.' }]) {
+		const { main, settings } = finderMain(async () => failure, { 'tracQuery:good-first-bug': saved });
+
+		const result = await main.invoke('trac:find-tickets', 'good-first-bug');
+
+		assert.deepEqual(result, { ok: true, ...failure, tickets: FINDER_TICKETS, checkedAt: saved.checkedAt });
+		assert.deepEqual(settings.values['tracQuery:good-first-bug'], saved, `${failure.status}: nothing saved over it`);
+	}
+});
+
+test('trac:find-tickets: a read that fails with nothing saved is only its failure, and nothing is kept', async () => {
+	const { main, settings } = finderMain(async () => ({ status: 'closed', tickets: [] }));
+
+	assert.deepEqual(await main.invoke('trac:find-tickets', 'needs-patch'), { ok: true, status: 'closed', tickets: [] });
+	assert.equal(settings.values['tracQuery:needs-patch'], undefined);
+});
+
+test('trac:find-tickets answers a fresh list from the store, without asking Trac', async () => {
+	const fetchTicketList = spy(async () => ({ status: 'ok', tickets: [] }));
+	const saved = { checkedAt: minutesAgo(9), tickets: FINDER_TICKETS };
+	const { main } = finderMain(fetchTicketList, { 'tracQuery:good-first-bug': saved });
+
+	assert.deepEqual(await main.invoke('trac:find-tickets', 'good-first-bug'), { ok: true, status: 'ok', ...saved });
+	assert.deepEqual(await main.invoke('trac:find-tickets', 'good-first-bug', { force: false }), { ok: true, status: 'ok', ...saved });
+	assert.deepEqual(fetchTicketList.calls, []);
+});
+
+test('trac:find-tickets asks Trac again for a stale list, or when forced', async () => {
+	const fresher = [{ id: 1, summary: 'Newer' }];
+	for (const [label, saved, opts] of [
+		['stale', { checkedAt: minutesAgo(11), tickets: FINDER_TICKETS }, undefined],
+		['force', { checkedAt: minutesAgo(1), tickets: FINDER_TICKETS }, { force: true }]
+	]) {
+		const fetchTicketList = spy(async () => ({ status: 'ok', tickets: fresher }));
+		const { main, settings } = finderMain(fetchTicketList, { 'tracQuery:needs-testing': saved });
+
+		const result = await main.invoke('trac:find-tickets', 'needs-testing', opts);
+
+		assert.equal(fetchTicketList.calls.length, 1, label);
+		assert.deepEqual(result.tickets, fresher, label);
+		assert.deepEqual(settings.values['tracQuery:needs-testing'].tickets, fresher, `${label}: the new list replaces the old`);
+	}
+});
+
+// Two asks for one tab while a challenge window is up must not open a second
+// window on the same session; the second waits for the first's answer.
+test('trac:find-tickets: two asks at once for one tab are one read, with one answer', async () => {
+	const { fetchTicketList, answer } = heldFetch();
+	const { main } = finderMain(fetchTicketList);
+
+	const both = Promise.all([main.invoke('trac:find-tickets', 'good-first-bug'), main.invoke('trac:find-tickets', 'good-first-bug', { force: true })]);
+	await answer({ status: 'ok', tickets: FINDER_TICKETS });
+	const [a, b] = await both;
+
+	assert.equal(fetchTicketList.calls.length, 1);
+	assert.deepEqual(a, b);
+	assert.deepEqual(a.tickets, FINDER_TICKETS);
+
+	// Over once it has answered: the next forced ask reads again, which a read
+	// left in the map would have answered instead.
+	const again = main.invoke('trac:find-tickets', 'good-first-bug', { force: true });
+	await answer({ status: 'ok', tickets: [] });
+	await again;
+	assert.equal(fetchTicketList.calls.length, 2);
+});
+
+test('trac:find-tickets: a shared read that fails is cleared too, so Try again reads again', async () => {
+	const { fetchTicketList, answer } = heldFetch();
+	const { main } = finderMain(fetchTicketList);
+
+	const first = main.invoke('trac:find-tickets', 'needs-patch');
+	await answer({ status: 'challenge-timeout', tickets: [] });
+	assert.equal((await first).status, 'challenge-timeout');
+
+	const retry = main.invoke('trac:find-tickets', 'needs-patch', { force: true });
+	await answer({ status: 'ok', tickets: FINDER_TICKETS });
+	assert.equal((await retry).status, 'ok');
+	assert.equal(fetchTicketList.calls.length, 2);
+});
+
+test('trac:find-tickets: asks at once for different tabs are read separately', async () => {
+	const fetchTicketList = spy(async (view) => ({ status: 'ok', tickets: [{ id: 1, summary: view }] }));
+	const { main } = finderMain(fetchTicketList);
+
+	const [a, b] = await Promise.all([main.invoke('trac:find-tickets', 'needs-patch'), main.invoke('trac:find-tickets', 'needs-testing')]);
+
+	assert.deepEqual(fetchTicketList.calls.map(([view]) => view), ['needs-patch', 'needs-testing']);
+	assert.equal(a.tickets[0].summary, 'needs-patch');
+	assert.equal(b.tickets[0].summary, 'needs-testing');
+});
+
+// The tab names a store key, so it is checked before the store is touched: a
+// string with a dot would otherwise reach another key through electron-store's
+// path syntax.
+test('trac:find-tickets: something that is not a tab reaches neither the store nor a saved list', async () => {
+	const refusal = { status: 'error', tickets: [], error: 'Unknown ticket list.' };
+	const fetchTicketList = spy(async () => refusal);
+	const { main, settings } = finderMain(fetchTicketList, { 'tracQuery:needs-patch': { checkedAt: minutesAgo(1), tickets: FINDER_TICKETS } });
+	const before = structuredClone(settings.values);
+
+	assert.deepEqual(await main.invoke('trac:find-tickets', 'needs-patch.tickets'), { ok: true, ...refusal });
+	assert.deepEqual(await main.invoke('trac:find-tickets', 'siteMeta'), { ok: true, ...refusal });
+	assert.deepEqual(settings.values, before);
+	assert.deepEqual(fetchTicketList.calls.map(([view]) => view), ['needs-patch.tickets', 'siteMeta'], 'trac-view refuses it with its own message');
 });
 
 test('trac:find-tickets answers an unexpected failure with an error status, logged', async () => {
 	const logged = [];
 	const main = loadMain({ stubs: {
 		...silentLogging({ logError: (...args) => logged.push(args) }),
+		...fakeSettingsStore().stubs,
 		'./trac-view': { fetchTicketList: async () => { throw new Error('boom'); }, openAndScrape: async () => ({}), fetchAttachment: async () => ({}) }
 	} });
 
 	const result = await main.invoke('trac:find-tickets', 'good-first-bug');
 
+	assert.equal(result.ok, false);
 	assert.equal(result.status, 'error');
 	assert.deepEqual(result.tickets, []);
 	assert.match(result.error, /boom/);
 	assert.equal(logged[0][0], 'trac:find-tickets');
+});
+
+// What the finder shows at once on a later load, while trac:find-tickets
+// reads a new list: the store alone, never Trac.
+test('trac:cached-tickets hands back a tab\'s saved list without asking Trac, and null when there is none', async () => {
+	const fetchTicketList = spy(async () => ({ status: 'ok', tickets: [] }));
+	const saved = { checkedAt: minutesAgo(600), tickets: FINDER_TICKETS };
+	const { main } = finderMain(fetchTicketList, { 'tracQuery:good-first-bug': saved });
+
+	assert.deepEqual(await main.invoke('trac:cached-tickets', 'good-first-bug'), { ok: true, status: 'ok', ...saved }, 'however old it is');
+	assert.equal(await main.invoke('trac:cached-tickets', 'needs-patch'), null, 'nothing saved for this tab');
+	for (const view of [undefined, '', 'siteMeta', 'good-first-bug.tickets']) {
+		assert.equal(await main.invoke('trac:cached-tickets', view), null, String(view));
+	}
+	assert.deepEqual(fetchTicketList.calls, []);
 });
 
 // --- editor:open / dir:show -> src/editor-launch.js, src/site-registry.js -
@@ -8431,6 +8590,7 @@ const NO_DELEGATION = new Map([
 	['deep-link:ready', 'flushes a ticket main queued for the renderer; the parse it depends on is wired above, on open-url and second-instance'],
 	['sites:mark-update-complete', 'electron-store write'],
 	['trac:cached-attachments', 'electron-store read'],
+	['trac:cached-tickets', 'electron-store read'],
 	['sites:get', 'electron-store read'],
 	['sites:getAll', 'electron-store read'],
 	['sites:set-skip-init', 'electron-store write'],

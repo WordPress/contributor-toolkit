@@ -39,6 +39,7 @@ const EXPECTED_API_KEYS = [
 	'addSite',
 	'applyPatch',
 	'cachedTracAttachments',
+	'cachedTracTickets',
 	'cancelGithubSignIn',
 	'checkoutPullRequest',
 	'chooseDirectory',

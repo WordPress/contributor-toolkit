@@ -37,6 +37,7 @@ const { buildPullRequestEntries } = require('./pr-files.cjs');
 const { resolveRef, changesAgainst, readBlobs, readCommitInfo, treeEntryMode, blobOid, listBranches, isLegacySite, mergeInProgress, remoteUrl } = require('./git-read.cjs');
 const { cloneSite } = require('./git-clone.cjs');
 const { openAndScrape, fetchAttachment, fetchTicketList } = require('./trac-view');
+const { ticketListKey, isSavedList, isFresh, answerSaved, answerFailure } = require('./trac-ticket-cache.cjs');
 const { openExternalUrl, ALLOWED_URL_SCHEMES } = require('./external-url');
 const { pinToOwnPage } = require('./window-navigation');
 const { deleteRegisteredSite, revealRegisteredSite, clearRegisteredSiteLog, REVEAL_REASONS } = require('./site-registry');
@@ -2816,14 +2817,87 @@ ipcMain.handle('trac:fetch-attachment', async (_e, url) => {
 });
 
 // The ticket finder's lists (#745): one tab's open tickets, read from Trac's
-// CSV query export. The view is checked against the known tabs in
-// src/trac-query.cjs before anything is requested. Caching is added separately.
-ipcMain.handle('trac:find-tickets', async (_e, view) => {
+// CSV query export. The last list each tab read is kept under its own key,
+// as Trac sent it (the availability filter runs on read), and answered while
+// it is fresh; `{ force: true }` (the finder's Refresh and Try again) asks
+// Trac regardless. A read that fails keeps the saved list in view with its
+// failure, and never replaces it. The decisions are src/trac-ticket-cache.cjs.
+//
+// One read per tab at a time: a second ask for a tab while its read is running
+// waits for it and gets its answer, rather than opening a second challenge
+// window for that tab. Different tabs still read separately, so two tabs
+// asked for at once can each open one. The map holds a read only while it
+// runs.
+const ticketListReads = new Map();
+
+/**
+ * Asks Trac for one tab, with the window options every Trac window gets.
+ *
+ * @param {*} view
+ * @return {Promise<{status: string, tickets: Array, error?: string}>}
+ */
+function fetchTicketListNow(view) {
+    return fetchTicketList(view, { backgroundColor: currentTheme().background, hidden: hideWindowsForTests });
+}
+
+/**
+ * Reads one tab's list from Trac, keeps it if it answered, and otherwise
+ * answers the failure with the list last kept.
+ *
+ * @param {string} view A known tab; the handler has checked.
+ * @param {string} key  Its store key.
+ * @return {Promise<{ok: true, status: string, tickets: Array, checkedAt?: string, error?: string}>}
+ */
+async function readTicketList(view, key) {
+    const result = await fetchTicketListNow(view);
+    // Everything below runs without yielding once the store is in hand: the
+    // whole value is one set, and a failure reads what is kept now, not what
+    // was kept before a read that may have taken as long as a challenge.
+    const s = await getStore();
+    if (result.status === 'ok') {
+        const saved = { checkedAt: new Date().toISOString(), tickets: result.tickets };
+        s.set(key, saved);
+        return answerSaved(saved);
+    }
+    return answerFailure(result, s.get(key));
+}
+
+ipcMain.handle('trac:find-tickets', async (_e, view, opts) => {
     try {
-        return await fetchTicketList(view, { backgroundColor: currentTheme().background, hidden: hideWindowsForTests });
+        const key = ticketListKey(view);
+        // Not a tab: nothing is kept for it, and fetchTicketList refuses it
+        // with the finder's message before anything is requested.
+        if (!key) return answerFailure(await fetchTicketListNow(view), null);
+
+        if (!(opts && opts.force === true)) {
+            const saved = (await getStore()).get(key);
+            if (isFresh(saved, Date.now())) return answerSaved(saved);
+        }
+
+        if (!ticketListReads.has(view)) {
+            ticketListReads.set(view, readTicketList(view, key).finally(() => ticketListReads.delete(view)));
+        }
+        return await ticketListReads.get(view);
     } catch (e) {
         logError('trac:find-tickets', String(e && e.stack ? e.stack : e));
-        return { status: 'error', tickets: [], error: String(e) };
+        return { ok: false, status: 'error', tickets: [], error: String(e) };
+    }
+});
+
+// A tab's kept list, from the store alone: never asks Trac and never opens a
+// window, so the finder can show the last list at once while
+// trac:find-tickets reads a new one.
+ipcMain.handle('trac:cached-tickets', async (_e, view) => {
+    try {
+        const key = ticketListKey(view);
+        if (!key) return null;
+        const saved = (await getStore()).get(key);
+        return isSavedList(saved) ? answerSaved(saved) : null;
+    } catch (e) {
+        // Nothing to show is what the finder shows before its first read
+        // anyway; the log is where the reason goes.
+        logError('trac:cached-tickets', String(e && e.stack ? e.stack : e));
+        return null;
     }
 });
 
