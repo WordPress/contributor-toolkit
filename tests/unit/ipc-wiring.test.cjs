@@ -2872,8 +2872,9 @@ test('the menu\'s Settings… opens the dialog in the main window, listed first 
 test('a hidden e2e run makes the window hidden and brings nothing forward: not Settings…, not a second instance, not the Trac window', async (t) => {
 	const dir = await fixtureRepo(t);
 	const openAndScrape = spy(async () => ({ status: 'ok', items: [] }));
+	const fetchTicketList = spy(async () => ({ status: 'ok', tickets: [] }));
 	const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: { tracTicket: 49661 } } });
-	const main = loadHiddenMain({ ready: true, stubs: { ...silentLogging(), ...settings.stubs, './i18n.cjs': { resolveCatalog: async () => null }, './trac-view': { openAndScrape, fetchAttachment: async () => ({}) } } });
+	const main = loadHiddenMain({ ready: true, stubs: { ...silentLogging(), ...settings.stubs, './i18n.cjs': { resolveCatalog: async () => null }, './trac-view': { openAndScrape, fetchTicketList, fetchAttachment: async () => ({}) } } });
 	const settingsItem = await menuBuilt(main);
 	const [mainWindow] = main.windows;
 	assert.equal(mainWindow.options.show, false);
@@ -2889,6 +2890,8 @@ test('a hidden e2e run makes the window hidden and brings nothing forward: not S
 	assert.deepEqual(mainWindow.sent, [{ channel: 'settings:open', payload: undefined }], 'Settings… still opens the dialog');
 	await main.invoke('trac:list-attachments', dir);
 	assert.equal(openAndScrape.calls[0][1].hidden, true);
+	await main.invoke('trac:find-tickets', 'good-first-bug');
+	assert.equal(fetchTicketList.calls[0][1].hidden, true, 'nor the ticket finder\'s challenge window');
 });
 
 test('the menu\'s Settings… with the main window closed opens one and sends nothing into it (#559)', async () => {
@@ -6976,6 +6979,36 @@ test('trac:fetch-attachment goes through trac-view', async () => {
 	assert.deepEqual(result, { ok: true, text: 'DIFF' });
 });
 
+// The ticket finder (#745): the tab reaches trac-view as given, with the
+// window options every Trac window gets, and its answer comes back unchanged.
+// Nothing is read from or written to the store here.
+test('trac:find-tickets goes through trac-view with the tab and the theme\'s colour', async () => {
+	const answer = { status: 'ok', tickets: [{ id: 61234, summary: 'A ticket' }] };
+	const fetchTicketList = spy(async () => answer);
+	const settings = fakeSettingsStore();
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trac-view': { fetchTicketList, openAndScrape: async () => ({}), fetchAttachment: async () => ({}) } } });
+
+	const result = await main.invoke('trac:find-tickets', 'needs-patch');
+
+	assert.deepEqual(fetchTicketList.calls, [['needs-patch', { backgroundColor: LIGHT_BACKGROUND, hidden: false }]]);
+	assert.deepEqual(result, answer);
+});
+
+test('trac:find-tickets answers an unexpected failure with an error status, logged', async () => {
+	const logged = [];
+	const main = loadMain({ stubs: {
+		...silentLogging({ logError: (...args) => logged.push(args) }),
+		'./trac-view': { fetchTicketList: async () => { throw new Error('boom'); }, openAndScrape: async () => ({}), fetchAttachment: async () => ({}) }
+	} });
+
+	const result = await main.invoke('trac:find-tickets', 'good-first-bug');
+
+	assert.equal(result.status, 'error');
+	assert.deepEqual(result.tickets, []);
+	assert.match(result.error, /boom/);
+	assert.equal(logged[0][0], 'trac:find-tickets');
+});
+
 // --- editor:open / dir:show -> src/editor-launch.js, src/site-registry.js -
 
 const SITE = '/Users/dev/sites/wp';
@@ -8371,6 +8404,7 @@ const WIRED = new Set([
 	'git:list-ticket-patches',
 	'github:is-pull-request',
 	'trac:fetch-attachment',
+	'trac:find-tickets',
 	'trac:list-attachments',
 	'editor:list',
 	'editor:open',

@@ -51,6 +51,7 @@ const EXPECTED_API_KEYS = [
 	'discardChanges',
 	'discardToBase',
 	'fetchTracAttachment',
+	'findTracTickets',
 	'getEmails',
 	'getGithubAccount',
 	'getLocale',

@@ -282,6 +282,8 @@ contextBridge.exposeInMainWorld('api', {
 ,
 	fetchTracAttachment: (url) => ipcRenderer.invoke('trac:fetch-attachment', url)
 ,
+	findTracTickets: (view) => ipcRenderer.invoke('trac:find-tickets', view)
+,
 	applyPatch: async (sitePath, options, onLog, onDone) => {
 		const { applyId } = await ipcRenderer.invoke('git:apply-patch', sitePath, options);
 		const logHandler = (_e, payload) => {

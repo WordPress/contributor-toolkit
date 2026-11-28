@@ -36,7 +36,7 @@ const { openPullRequest, buildPullRequestBody, testMode: githubTestMode } = requ
 const { buildPullRequestEntries } = require('./pr-files.cjs');
 const { resolveRef, changesAgainst, readBlobs, readCommitInfo, treeEntryMode, blobOid, listBranches, isLegacySite, mergeInProgress, remoteUrl } = require('./git-read.cjs');
 const { cloneSite } = require('./git-clone.cjs');
-const { openAndScrape, fetchAttachment } = require('./trac-view');
+const { openAndScrape, fetchAttachment, fetchTicketList } = require('./trac-view');
 const { openExternalUrl, ALLOWED_URL_SCHEMES } = require('./external-url');
 const { pinToOwnPage } = require('./window-navigation');
 const { deleteRegisteredSite, revealRegisteredSite, clearRegisteredSiteLog, REVEAL_REASONS } = require('./site-registry');
@@ -2812,6 +2812,18 @@ ipcMain.handle('trac:fetch-attachment', async (_e, url) => {
         return await fetchAttachment(url);
     } catch (e) {
         return { ok: false, error: String(e) };
+    }
+});
+
+// The ticket finder's lists (#745): one tab's open tickets, read from Trac's
+// CSV query export. The view is checked against the known tabs in
+// src/trac-query.cjs before anything is requested. Caching is added separately.
+ipcMain.handle('trac:find-tickets', async (_e, view) => {
+    try {
+        return await fetchTicketList(view, { backgroundColor: currentTheme().background, hidden: hideWindowsForTests });
+    } catch (e) {
+        logError('trac:find-tickets', String(e && e.stack ? e.stack : e));
+        return { status: 'error', tickets: [], error: String(e) };
     }
 });
 
