@@ -16,10 +16,13 @@
  *
  * Security: the window renders remote, untrusted content, so it gets no preload
  * (the page cannot reach the app), runs sandboxed with context isolation, and
- * is pinned to core.trac.wordpress.org. The only thing that crosses back is the
- * `#attachments` HTML, read by the main process via executeJavaScript. A
- * downloaded attachment is likewise untrusted and flows through the same apply
- * engine (#11), which defends against path traversal.
+ * is pinned to core.trac.wordpress.org. What crosses back is read by the main
+ * process and treated as untrusted: the `#attachments` and `#ticket` HTML,
+ * via executeJavaScript, each parsed by its own pure module; and the finder's
+ * query CSV, downloaded through the session and parsed in trac-query.cjs,
+ * where a body that is not a ticket CSV is refused. A downloaded attachment
+ * is likewise untrusted and flows through the same apply engine (#11), which
+ * defends against path traversal.
  */
 
 const { BrowserWindow, session } = require('electron');
@@ -33,7 +36,8 @@ const { httpGet } = require('./github-prs');
 const TRAC_HOST = 'core.trac.wordpress.org';
 const TRAC_PARTITION = 'persist:trac';
 const USER_AGENT = 'WordPress-Contributor-Toolkit (+https://github.com/WordPress/contributor-toolkit)';
-// How long to wait for the ticket page to appear. The hashcash runs
+// How long to wait for the real Trac page (a ticket, or a query's results)
+// to appear. The hashcash runs
 // automatically in a few seconds; the extra headroom covers the escalated
 // "I am human" checkbox, which needs a human click.
 const READY_TIMEOUT_MS = 90000;

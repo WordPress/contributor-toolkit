@@ -6,7 +6,7 @@
  * A contributor who has not picked a ticket yet needs a short list of open
  * ones to choose from. Trac's Custom Query page can export any query as CSV,
  * which is a far steadier contract than scraping the HTML results table, so
- * each finder tab is one query URL and one CSV parse.
+ * each finder tab is one query, read as one CSV download.
  *
  * The query narrows only by the tab's keyword, by status and by how recently
  * the ticket changed. Whether a ticket is free to pick up (no owner, no
@@ -50,9 +50,15 @@ const QUERY_FILTERS = Object.freeze({
 const KEYWORD_OPERATOR = '~';
 
 // The columns asked for, in Trac's names. `time` is when the ticket was
-// opened, for "Reported 8 months ago"; `description` is the bulk of every row,
-// asked for so the details panel can show the start of it (cut below).
-const COLUMNS = Object.freeze(['id', 'summary', 'status', 'owner', 'type', 'component', 'keywords', 'milestone', 'time', 'changetime', 'description']);
+// opened, for "Reported 8 months ago".
+const COLUMNS = Object.freeze(['id', 'summary', 'status', 'owner', 'type', 'component', 'keywords', 'milestone', 'time', 'changetime']);
+
+// Asked for in the CSV only, so the details panel can show the start of each
+// description (cut below). On Trac's HTML page a description column prints
+// every description in full under its row, which turned a list of 121 tickets
+// into 44 printed pages: too much for "See all on Trac", and a page the
+// challenge window would have to load in full before the read could go on.
+const CSV_ONLY_COLUMNS = Object.freeze(['description']);
 
 // The most of a description a record carries. Enough to judge a ticket by;
 // the rest is a "Show more" away on Trac, and a cut keeps three tabs of 200
@@ -62,7 +68,8 @@ const DESCRIPTION_MAX_LENGTH = 2000;
 /**
  * The address of a tab's query as Trac's HTML results page: what the finder's
  * "See all on Trac" link opens, and the page the challenge window loads, since
- * the proof-of-work runs on a page and not on a CSV download.
+ * the proof-of-work runs on a page and not on a CSV download. Every column but
+ * the description.
  *
  * @param {string} view One of TICKET_VIEWS.
  * @return {string|null} Null for anything that is not a known tab.
@@ -77,14 +84,18 @@ function browseUrl(view) {
 }
 
 /**
- * The address of a tab's query as a CSV download.
+ * The address of a tab's query as a CSV download: the browse page's query,
+ * with the description added.
  *
  * @param {string} view One of TICKET_VIEWS.
  * @return {string|null} Null for anything that is not a known tab.
  */
 function queryUrl(view) {
 	const page = browseUrl(view);
-	return page && `${page}&format=csv`;
+	if (!page) return null;
+	const extra = new URLSearchParams(CSV_ONLY_COLUMNS.map((col) => ['col', col]));
+	extra.append('format', 'csv');
+	return `${page}&${extra}`;
 }
 
 /**

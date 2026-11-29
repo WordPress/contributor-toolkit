@@ -8,8 +8,8 @@
  * minute later, should not pay that again for a list that cannot have moved
  * much, so the last list each tab read is kept in electron-store, the app's
  * one persistence layer, and handed back while it is fresh. What is kept is
- * the list as Trac sent it: the availability filter runs on read, so a change
- * to that rule needs no new read from Trac.
+ * the parsed list before the availability filter, which runs on read, so a
+ * change to that rule needs no new read from Trac.
  *
  * A read that fails keeps the last list in view with the failure, as the
  * linked pull requests (#281) and the Trac attachments (#695) do: a list

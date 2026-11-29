@@ -2818,9 +2818,9 @@ ipcMain.handle('trac:fetch-attachment', async (_e, url) => {
 
 // The ticket finder's lists (#745): one tab's open tickets, read from Trac's
 // CSV query export. The last list each tab read is kept under its own key,
-// as Trac sent it (the availability filter runs on read), and answered while
-// it is fresh; `{ force: true }` (the finder's Refresh and Try again) asks
-// Trac regardless. A read that fails keeps the saved list in view with its
+// parsed but before the availability filter (which runs on read), and
+// answered while it is fresh; `{ force: true }` (the finder's Refresh and Try
+// again) asks Trac regardless. A read that fails keeps the saved list in view with its
 // failure, and never replaces it. The decisions are src/trac-ticket-cache.cjs.
 //
 // One read per tab at a time: a second ask for a tab while its read is running

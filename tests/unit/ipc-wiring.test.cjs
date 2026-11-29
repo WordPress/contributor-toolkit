@@ -7028,6 +7028,20 @@ test('trac:find-tickets goes through trac-view with the tab and the theme\'s col
 	assert.equal(settings.values['tracQuery:good-first-bug'], undefined, 'only the tab that was read');
 });
 
+// A tab whose last tickets were all closed or taken reads as an empty list.
+// That is an answer, not a failure: it replaces the old list, or the finder
+// would go on showing tickets that are gone as if they were current.
+test('trac:find-tickets: a read that finds no tickets is kept and answered, replacing the old list', async () => {
+	const saved = { checkedAt: minutesAgo(60), tickets: FINDER_TICKETS };
+	const { main, settings } = finderMain(async () => ({ status: 'ok', tickets: [] }), { 'tracQuery:needs-testing': saved });
+
+	const result = await main.invoke('trac:find-tickets', 'needs-testing');
+
+	assert.deepEqual(result, { ok: true, status: 'ok', checkedAt: result.checkedAt, tickets: [] });
+	assert.notEqual(result.checkedAt, saved.checkedAt, 'stamped with the new read');
+	assert.deepEqual(settings.values['tracQuery:needs-testing'], { checkedAt: result.checkedAt, tickets: [] });
+});
+
 test('trac:find-tickets: a read that fails keeps the saved list in view with its failure, and does not replace it', async () => {
 	const saved = { checkedAt: minutesAgo(60), tickets: FINDER_TICKETS };
 	for (const failure of [{ status: 'challenge-timeout', tickets: [] }, { status: 'error', tickets: [], error: 'Trac did not send the ticket list. Try again in a moment.' }]) {

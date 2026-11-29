@@ -47,14 +47,19 @@ test('queryUrl: the address is the secure Trac origin, unchanged by normalising 
 });
 
 // "See all on Trac" opens the same query the list came from, as Trac's own
-// page, so what the contributor sees there is what the finder listed.
-test('browseUrl: each tab\'s query as Trac\'s results page, the same query as the CSV', () => {
+// page, so what the contributor sees there is what the finder listed. The
+// description stays off that page: Trac prints a description column in full
+// under every row, a page of 121 tickets ran to 44 printed pages, and the
+// challenge window loads the same page.
+test('browseUrl: each tab\'s query as Trac\'s results page, the CSV\'s query without the description', () => {
 	for (const view of TICKET_VIEWS) {
 		const page = new URL(browseUrl(view));
 		assert.equal(page.origin + page.pathname, 'https://core.trac.wordpress.org/query');
 		assert.equal(page.searchParams.has('format'), false);
 		assert.equal(page.searchParams.get('keywords'), `~${view}`);
-		assert.equal(`${browseUrl(view)}&format=csv`, queryUrl(view));
+		assert.equal(page.searchParams.getAll('col').includes('description'), false);
+		assert.deepEqual(page.searchParams.getAll('col'), COLUMNS.filter((col) => col !== 'description'));
+		assert.equal(`${browseUrl(view)}&col=description&format=csv`, queryUrl(view));
 	}
 });
 
