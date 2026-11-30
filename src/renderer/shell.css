@@ -364,6 +364,11 @@ body {
   display: block;
 }
 
+/* The stopped icon is a ring, never a disc, whatever a button paints its icons with. */
+.process-status .process-status-ring {
+  fill: none;
+}
+
 .process-status {
   color: var(--wpds-color-foreground-content-neutral-weak);
 }
