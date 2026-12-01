@@ -106,6 +106,7 @@ test( 'a Gutenberg site is tagged, works on a GitHub issue under issue/, and tur
 	await expect( ui.readTicketDetailsButton( page ) ).toHaveCount( 0 );
 	await expect( page.getByText( 'Trac attachments', { exact: true } ) ).toHaveCount( 0 );
 	await expect( page.getByText( 'Attach to Trac', { exact: true } ) ).toHaveCount( 0 );
+	await expect( page.getByRole( 'button', { name: 'Get WP Trac Triager', exact: true } ) ).toHaveCount( 0 );
 	expect( branches( site.dir ) ).toContain( 'issue/71234' );
 	expect( branches( site.dir ) ).not.toContain( 'ticket/71234' );
 

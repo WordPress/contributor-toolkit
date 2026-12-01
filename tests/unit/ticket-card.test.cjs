@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { ticketCardWords, ticketFacts, pullRequestState, pullRequestRows, pullRequestGroups, pullRequestsStatus, attachmentRows, attachmentGroups, attachmentsStatus, tracReadAt, tracReadToShow, ticketHeading } = require('../../src/renderer/ticket-card.cjs');
+const { ticketCardWords, tracTriagerTip, TRAC_TRIAGER_URL, ticketFacts, pullRequestState, pullRequestRows, pullRequestGroups, pullRequestsStatus, attachmentRows, attachmentGroups, attachmentsStatus, tracReadAt, tracReadToShow, ticketHeading } = require('../../src/renderer/ticket-card.cjs');
 
 test('a Core site\'s card is about a Trac ticket, and a Gutenberg site\'s about a GitHub issue', () => {
 	const trac = ticketCardWords('trac');
@@ -25,6 +25,22 @@ test('a Core site\'s card is about a Trac ticket, and a Gutenberg site\'s about 
 test('anything that is not a GitHub issue is a Trac ticket, as the provider has it', () => {
 	assert.deepEqual(ticketCardWords(undefined), ticketCardWords('trac'));
 	assert.deepEqual(ticketCardWords('something-else'), ticketCardWords('trac'));
+});
+
+test('a Trac ticket points to WP Trac Triager on the Chrome Web Store, and a GitHub issue does not (#746)', () => {
+	const tip = tracTriagerTip('trac');
+	assert.equal(TRAC_TRIAGER_URL, 'https://chromewebstore.google.com/detail/wp-trac-triager/fhlhkchpljijkhhmichmfdhedangngol');
+	assert.equal(tip.url, TRAC_TRIAGER_URL);
+	assert.equal(tip.linkText, 'Get WP Trac Triager');
+	// It says what the extension adds that the card does not show, and that it
+	// is for Chrome, so nobody on another browser goes looking for it.
+	assert.match(tip.text, /WP Trac Triager, a Chrome extension/);
+	assert.match(tip.text, /keywords and milestone changed/);
+	assert.match(tip.text, /maintains its component/);
+	assert.match(tip.text, /committers/);
+	// The same default as the card's words: anything not a GitHub issue is Trac.
+	assert.deepEqual(tracTriagerTip(undefined), tip);
+	assert.equal(tracTriagerTip('github-issue'), null);
 });
 
 const INFO = {
