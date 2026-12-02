@@ -356,7 +356,7 @@ test( 'the work-item card is fully translatable, with nothing linked and with a 
 
 	// Nothing linked.
 	await expect( card ).toBeVisible( { timeout: 30_000 } );
-	await expect( card.getByRole( 'button', { name: pseudoLocalize( 'Browse good first bugs on Trac' ), exact: true } ) ).toBeVisible();
+	await expect( card.getByRole( 'button', { name: pseudoLocalize( 'Link ticket' ), exact: true } ) ).toBeVisible();
 	expect( await inCard() ).toEqual( [] );
 
 	// A ticket, with what Trac said of it, a pull request and an attachment.

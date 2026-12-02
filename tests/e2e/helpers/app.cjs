@@ -284,6 +284,18 @@ class Session {
 			);
 		}
 
+		// The ticket finder (#745) reads Trac as soon as a Trac site is on
+		// screen, which in a journey would be live Trac in a hidden window.
+		// Every journey starts with an empty list from each tab instead; one
+		// about the finder replaces these with its own stand-ins.
+		await this.app.evaluate( ( { ipcMain } ) => {
+			const empty = () => ( { ok: true, status: 'ok', checkedAt: new Date().toISOString(), tickets: [] } );
+			for ( const [ channel, answer ] of [ [ 'trac:find-tickets', empty ], [ 'trac:cached-tickets', () => null ] ] ) {
+				ipcMain.removeHandler( channel );
+				ipcMain.handle( channel, answer );
+			}
+		} );
+
 		if ( beforeWindow ) await beforeWindow( this.app );
 		try {
 			this.page = await this.app.firstWindow();

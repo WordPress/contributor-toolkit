@@ -84,6 +84,9 @@ import { ApplyCard, ApplyPreviewDialog, PrCheckoutNotice } from './components/ap
 import { applyHeldReason, previewShown } from './apply-card.cjs';
 import { TicketCard } from './components/ticket-card.jsx';
 import { TicketListCard } from './components/ticket-list.jsx';
+import { TicketFinderCard } from './components/ticket-finder.jsx';
+import { useTicketFinder } from './hooks/use-ticket-finder.jsx';
+import { browseUrl as tracFinderBrowseUrl } from '../trac-query.cjs';
 import { AppTheme } from './components/app-theme.jsx';
 import { useDetectedEditors } from './hooks/use-detected-editors.jsx';
 import { useContributorProvenance } from './hooks/use-contributor-provenance.jsx';
@@ -1144,6 +1147,11 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // asks about trunk's loose edits. The three refs are how it and the apply
   // chain, called further down, reach each other.
   const { ticketInput, setTicketInput, ticketError, setTicketError, offeredIssues, linkOfferedIssue, ticketSaving, ticketBranches, deletingBranch, blockedByTrunkWork, setBlockedByTrunkWork, patchSavedNotice, patchSavedTo, setPatchSavedTo, saveTicket, linkTicket, unlinkTicket, rebaseTicket, discardTrunkWorkAndSwitch, saveTrunkWorkThenStartClean, deleteTicketWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef } = useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote });
+
+  // The ticket finder (#745): on a set-up Trac site with no ticket linked,
+  // reading Trac only while the site is the one on screen.
+  const showFinder = Boolean(skipInit && showTracCards && !tracTicket);
+  const ticketFinder = useTicketFinder({ enabled: Boolean(isActive && showFinder) });
 
   // A ticket arrived from a link and this is the site in front of the
   // contributor (#464). The answer goes through `saveTicket` like any other
@@ -2483,7 +2491,8 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
             onSubmit: linkTicket,
             saving: ticketSaving,
             reason: ticketActionsReason,
-            browseUrl: project.workItem.browseUrl
+            // On Trac the ticket finder below replaces the card's browse link.
+            browseUrl: showTracCards ? '' : project.workItem.browseUrl
           }}
           unlink={{ onUnlink: unlinkTicket, reason: ticketActionsReason }}
           details={showTracCards ? { info: tracInfo, readAt: tracAttachments?.checkedAt || null, loading: tracAttachmentsLoading, onRead: loadTracAttachments } : null}
@@ -2517,6 +2526,15 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           } : null}
           latestIsAttachment={latestIsAttachment}
           workApplied={Boolean(pullRequest || appliedPatch)}
+        />
+      ) : null}
+      {showFinder ? (
+        <TicketFinderCard
+          finder={ticketFinder}
+          browseUrlFor={tracFinderBrowseUrl}
+          onOpen={openSiteLink}
+          // Stand-in hand-off: "Start work from a ticket" (#745) owns this.
+          select={{ onSelect: (ticket) => linkOfferedIssue(ticket.id), reason: ticketActionsReason }}
         />
       ) : null}
       {skipInit && (!pullRequest || isApplying || Boolean(applyError)) ? (

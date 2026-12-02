@@ -7,7 +7,7 @@ import { ReasonedUiButton } from './reasoned-button.jsx';
 
 // The way to a page outside the app, drawn as a link. It is a button: the
 // main process opens the page, and the window itself has nowhere to go.
-function OutLink({ url, onOpen, children, ...props }) {
+export function OutLink({ url, onOpen, children, ...props }) {
   return (
     <Link render={<button type="button" />} className="link-button" onClick={() => onOpen(url)} {...props}>{children}</Link>
   );
@@ -32,7 +32,7 @@ function SectionHead({ title, refresh = null }) {
   );
 }
 
-function Waiting({ children }) {
+export function Waiting({ children }) {
   return (
     <Stack direction="row" align="center" gap="sm">
       <Spinner />
@@ -56,7 +56,7 @@ function ApplyButton({ apply, row, item }) {
 
 // What Trac said of the ticket, under its title: one labelled row per fact,
 // so each reads on its own instead of in a run-on line.
-function Facts({ facts, onOpen }) {
+export function Facts({ facts, onOpen }) {
   if (!facts.facts.length) return null;
   return (
     <dl className="ticket-facts">
@@ -279,7 +279,9 @@ export function TicketCard({ cue, provider, ticketId, ticketUrl, onOpen, link, u
           </Text>
           {feedback}
         </Card.Content>
-        <footer className="card-footer">
+        {/* Where there is no way to browse from here: on Trac the ticket
+            finder (#745) under this card takes the footer's place. */}
+        {link.browseUrl ? <footer className="card-footer">
           <hr className="card-divider" />
           <div className="card-footer-content">
             {/* Two sentences side by side, set apart by the row and not by
@@ -291,7 +293,7 @@ export function TicketCard({ cue, provider, ticketId, ticketUrl, onOpen, link, u
               </Text>
             </Stack>
           </div>
-        </footer>
+        </footer> : null}
       </Card.Root>
     );
   }
