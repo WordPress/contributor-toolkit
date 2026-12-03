@@ -202,7 +202,7 @@ test('openAndScrape: Trac\'s check shows the window, except in a hidden e2e run'
 
 const { queryUrl, browseUrl } = require('../../src/trac-query.cjs');
 
-const CSV = '\uFEFFid,summary,status,owner,type,component,keywords,milestone,changetime\r\n61234,A ticket,new,,defect (bug),General,good-first-bug,,2026-11-20T14:03:12Z\r\n';
+const CSV = '\uFEFFid,Summary,Status,Owner,Type,Component,Keywords,Milestone,Modified\r\n61234,A ticket,new,,defect (bug),General,good-first-bug,,11/20/2026 02:03:12 PM\r\n';
 const CHALLENGE = '<!DOCTYPE html><html><body>Checking your browser…</body></html>';
 
 // An Electron double whose window is never expected: any construction fails
