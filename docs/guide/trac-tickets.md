@@ -15,7 +15,21 @@ Every WordPress core change starts life on a [Trac](https://core.trac.wordpress.
 
 The ticket is stored with the site, so it survives restarts. You can change or remove it at any time.
 
-If you do not have a ticket yet, click **Not sure yet? Browse good first bugs on Trac** to open Trac's curated ticket lists in your browser.
+If you do not have a ticket yet, pick one in the **Find a ticket** card, below.
+
+## Find a ticket
+
+When no ticket is linked, the **Find a ticket** card under the panel lists open tickets on Trac that nobody has taken yet, read from Trac without leaving the app. It has three tabs, one for each way in:
+
+- **Good first bugs** — small bugs picked out for first-time contributors.
+- **Needs a patch** — tickets waiting for someone to write the code.
+- **Needs testing** — patches waiting for someone to try them. No code needed.
+
+Click **Show details** under a ticket to read its milestone, keywords, dates and the start of its description, or its summary to open it on Trac. **See all on Trac** opens the tab's whole list in your browser.
+
+Click **Work on this ticket** to start. It links the ticket exactly as typing its number into the field does: the ticket gets its own branch, and if you have edits that are not on any ticket yet, the panel asks what should happen to them, and the page moves up to the question so you can answer it. A ticket you already have work on in this site says **Continue this ticket** instead, and takes you back to that work.
+
+Once a ticket is linked, the card folds to one line under the panel: **Looking for something else? Find another ticket**. Clicking it opens the finder again, and choosing a ticket there switches to it. The ticket you leave keeps its work, under **Other tickets on this site**. **Hide the ticket finder** folds it again.
 
 ## Open a ticket from your browser
 

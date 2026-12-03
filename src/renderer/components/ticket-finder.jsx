@@ -12,9 +12,12 @@ function TicketRow({ ticket, words, onOpen, select }) {
   const row = ticketRow(ticket);
   const numberId = useId();
   const selectId = useId();
+  // What the button says and why it is held differ by row (#745): a ticket
+  // the site already has work on, the one it is on now. ticket-start.cjs's.
+  const button = select ? select.button(ticket) : null;
   const selectButton = select ? (
-    <ReasonedUiButton id={selectId} aria-labelledby={`${selectId} ${numberId}`} variant="outline" tone="neutral" size="compact" reason={select.reason} onClick={() => select.onSelect(ticket)}>
-      {words.select}
+    <ReasonedUiButton id={selectId} aria-labelledby={`${selectId} ${numberId}`} variant="outline" tone="neutral" size="compact" reason={button.reason} onClick={() => select.onSelect(ticket)}>
+      {button.label}
     </ReasonedUiButton>
   ) : null;
   return (
@@ -129,7 +132,7 @@ function TabBody({ words, tab, finder, browseUrl, onOpen, select }) {
  * @param {Object}   props.finder       What useTicketFinder returns.
  * @param {Function} props.browseUrlFor A tab's query as Trac's own page, for "See all on Trac".
  * @param {Function} props.onOpen       Opens a page outside the app, given its address.
- * @param {?Object}  [props.select]     Starting work on a ticket: `{ onSelect(ticket), reason }`. Without it, rows have no button.
+ * @param {?Object}  [props.select]     Starting work on a ticket: `{ onSelect(ticket), button(ticket) }`, where `button` gives each row's `{ label, reason }`. Without it, rows have no button.
  */
 export function TicketFinderCard({ finder, browseUrlFor, onOpen, select = null }) {
   const words = finderWords();

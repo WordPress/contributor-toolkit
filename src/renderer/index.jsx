@@ -86,6 +86,9 @@ import { TicketCard } from './components/ticket-card.jsx';
 import { TicketListCard } from './components/ticket-list.jsx';
 import { TicketFinderCard } from './components/ticket-finder.jsx';
 import { useTicketFinder } from './hooks/use-ticket-finder.jsx';
+import { useTicketStart } from './hooks/use-ticket-start.jsx';
+import { FindAnotherTicket } from './components/find-another-ticket.jsx';
+import { finderPlacement, startButton } from './ticket-start.cjs';
 import { browseUrl as tracFinderBrowseUrl } from '../trac-query.cjs';
 import { AppTheme } from './components/app-theme.jsx';
 import { useDetectedEditors } from './hooks/use-detected-editors.jsx';
@@ -1148,11 +1151,6 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // chain, called further down, reach each other.
   const { ticketInput, setTicketInput, ticketError, setTicketError, offeredIssues, linkOfferedIssue, ticketSaving, ticketBranches, deletingBranch, blockedByTrunkWork, setBlockedByTrunkWork, patchSavedNotice, patchSavedTo, setPatchSavedTo, saveTicket, linkTicket, unlinkTicket, rebaseTicket, discardTrunkWorkAndSwitch, saveTrunkWorkThenStartClean, deleteTicketWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef } = useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote });
 
-  // The ticket finder (#745): on a set-up Trac site with no ticket linked,
-  // reading Trac only while the site is the one on screen.
-  const showFinder = Boolean(skipInit && showTracCards && !tracTicket);
-  const ticketFinder = useTicketFinder({ enabled: Boolean(isActive && showFinder) });
-
   // A ticket arrived from a link and this is the site in front of the
   // contributor (#464). The answer goes through `saveTicket` like any other
   // link, so every guard the panel already has — a running install, a
@@ -1280,6 +1278,17 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // The scroll root for the next-action cue (#252): the whole detail section, so
   // the cue can find whichever block is the next step wherever it sits.
   const nextActionSectionRef = useRef(null);
+
+  // Starting work from the finder (#745): its link is the card's own, and
+  // this moves the page to what the link answered and holds the finder
+  // folded under a linked ticket.
+  const { start: startFromFinder, answerRef: finderAnswerRef, findingAnother, toggleFindAnother } = useTicketStart({ isActive, linkedTicket: tracTicket, link: linkOfferedIssue, saving: ticketSaving, asking: Boolean(blockedByTrunkWork), failed: Boolean(ticketError), containerRef: nextActionSectionRef });
+
+  // The ticket finder (#745) on a set-up Trac site, and the line that folds
+  // it under a linked ticket; reading Trac only while the site is the one on
+  // screen and the finder is open.
+  const finderShown = finderPlacement({ setUp: Boolean(skipInit), trac: Boolean(showTracCards), linkedTicket: tracTicket, findingAnother });
+  const ticketFinder = useTicketFinder({ enabled: Boolean(isActive && finderShown.finder) });
 
   // Taking a step back by hand is the answer to "Setup stopped." — so the
   // notice goes away here rather than lingering over work already resumed.
@@ -1562,7 +1571,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     noun: workItem.noun
   }) : null;
   const blockedPanel = blockedByTrunkWork ? (
-    <Notice.Root intent="warning" spokenMessage={SILENT}>
+    <Notice.Root ref={finderAnswerRef} intent="warning" spokenMessage={SILENT}>
       <Notice.Description>{dirtyQuestion.question}</Notice.Description>
       {patchSavedTo ? (
         <Notice.Description>
@@ -1614,7 +1623,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   const ticketFeedback = (
     <>
       {ticketError ? (
-        <Notice.Root intent="error" role="alert" spokenMessage={SILENT}>
+        <Notice.Root ref={finderAnswerRef} intent="error" role="alert" spokenMessage={SILENT}>
           <Notice.Description>{ticketError}</Notice.Description>
           {/* The issues a refused pull request fixes, one click from being
               linked instead of looked up on GitHub (#748). */}
@@ -2528,13 +2537,18 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           workApplied={Boolean(pullRequest || appliedPatch)}
         />
       ) : null}
-      {showFinder ? (
+      {finderShown.foldLine ? (
+        <FindAnotherTicket open={findingAnother} onToggle={toggleFindAnother} />
+      ) : null}
+      {finderShown.finder ? (
         <TicketFinderCard
           finder={ticketFinder}
           browseUrlFor={tracFinderBrowseUrl}
           onOpen={openSiteLink}
-          // Stand-in hand-off: "Start work from a ticket" (#745) owns this.
-          select={{ onSelect: (ticket) => linkOfferedIssue(ticket.id), reason: ticketActionsReason }}
+          select={{
+            onSelect: startFromFinder,
+            button: (ticket) => startButton({ ticketId: ticket.id, linkedTicket: tracTicket, branches: ticketBranches.branches, reason: ticketActionsReason })
+          }}
         />
       ) : null}
       {skipInit && (!pullRequest || isApplying || Boolean(applyError)) ? (

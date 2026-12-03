@@ -35,7 +35,6 @@ function finderWords() {
 		emptyTitle: __('No open tickets here right now'),
 		emptyBody: __('Try another tab, or check back later.'),
 		showDetails: __('Show details'),
-		select: __('Work on this ticket'),
 		readRest: __('Read the rest on Trac'),
 		pages: __('Pages'),
 		firstPage: __('First page'),

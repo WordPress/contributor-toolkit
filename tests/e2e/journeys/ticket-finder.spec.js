@@ -65,7 +65,7 @@ const asked = ( app ) => app.evaluate( () => global.__e2eFinder );
 async function openFinder( session, answers ) {
 	const site = await makeSite( session );
 	const { app, page } = await session.start( site.settings );
-	const finder = page.getByRole( 'region', { name: 'Find a ticket', exact: true } );
+	const finder = ui.ticketFinderCard( page );
 	await expect( finder ).toBeVisible( { timeout: 30_000 } );
 	// INVARIANT — the launcher's stand-in answered the first read with
 	// nothing, which is the empty state and not a failure.
@@ -110,7 +110,7 @@ test( 'the finder lists open tickets by tab, keeps a failed tab\'s last list in 
 	await expect.poll( async () => ( await asked( app ) ).opened ).toContain( browseUrl( 'needs-testing' ) );
 
 	// INVARIANT — choosing a ticket links it, and the finder is gone.
-	await finder.getByRole( 'button', { name: 'Work on this ticket #60999', exact: true } ).click();
+	await ui.finderStartButton( page, 60999 ).click();
 	await ui.workItemNumber( page, '60999' ).first().waitFor( { timeout: 30_000 } );
 	await expect( finder ).toHaveCount( 0 );
 } );
@@ -149,7 +149,7 @@ test( 'a long tab shows ten tickets a page, with the first, previous, next and l
 } );
 
 test( 'a ticket Trac gave nothing but its number for shows the number once, and no details to open', async ( { session } ) => {
-	const { finder } = await openFinder( session, {
+	const { page, finder } = await openFinder( session, {
 		'good-first-bug': listOf( [ { id: 66739, summary: '', keywords: [], url: 'https://core.trac.wordpress.org/ticket/66739' } ] ),
 	} );
 	// CHARACTERISATION — what live Trac's labelled CSV columns gave before the
@@ -157,5 +157,5 @@ test( 'a ticket Trac gave nothing but its number for shows the number once, and 
 	await expect( finder.getByRole( 'button', { name: '#66739', exact: true } ) ).toBeVisible();
 	await expect( finder.getByText( '#66739', { exact: true } ) ).toHaveCount( 1 );
 	await expect( finder.getByRole( 'button', { name: 'Show details', exact: true } ) ).toHaveCount( 0 );
-	await expect( finder.getByRole( 'button', { name: 'Work on this ticket #66739', exact: true } ) ).toBeVisible();
+	await expect( ui.finderStartButton( page, 66739 ) ).toBeVisible();
 } );
