@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TICKET_VIEWS } from '../../trac-query.cjs';
 import { cutShortNote } from '../ticket-finder.cjs';
+import { filterAvailable } from '../../ticket-availability.cjs';
 
 /**
  * The ticket finder's lists (#745), one per tab. A tab shows the list main
@@ -58,7 +59,7 @@ export function useTicketFinder({ enabled }) {
     loading: Boolean(loading[view]),
     // Stand-in for the availability filter (#745): becomes
     // `filterAvailable(raw, view)`. The cut-short note stays on `raw`.
-    tickets: raw,
+    tickets: filterAvailable(raw, { ignoreOwner: view === 'needs-testing' }),
     cutShort: cutShortNote(raw),
     page: pages[view] || 1,
     setPage,
