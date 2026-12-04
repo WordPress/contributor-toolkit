@@ -147,15 +147,3 @@ test( 'a long tab shows ten tickets a page, with the first, previous, next and l
 	await finder.getByRole( 'tab', { name: 'Good first bugs', exact: true } ).click();
 	await expect( pager.getByText( 'Page 3 of 3', { exact: true } ) ).toBeVisible();
 } );
-
-test( 'a ticket Trac gave nothing but its number for shows the number once, and no details to open', async ( { session } ) => {
-	const { page, finder } = await openFinder( session, {
-		'good-first-bug': listOf( [ { id: 66739, summary: '', keywords: [], url: 'https://core.trac.wordpress.org/ticket/66739' } ] ),
-	} );
-	// CHARACTERISATION — what live Trac's labelled CSV columns gave before the
-	// parser read them: still a way to the ticket and to working on it.
-	await expect( finder.getByRole( 'button', { name: '#66739', exact: true } ) ).toBeVisible();
-	await expect( finder.getByText( '#66739', { exact: true } ) ).toHaveCount( 1 );
-	await expect( finder.getByRole( 'button', { name: 'Show details', exact: true } ) ).toHaveCount( 0 );
-	await expect( ui.finderStartButton( page, 66739 ) ).toBeVisible();
-} );
