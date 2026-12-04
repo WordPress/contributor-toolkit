@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { TRAC_LIST_CAP, finderTabs, finderStatus, cutShortNote, finderPage, ticketRow } = require('../../src/renderer/ticket-finder.cjs');
+const { TRAC_LIST_CAP, finderTabs, availableTickets, finderStatus, cutShortNote, finderPage, ticketRow } = require('../../src/renderer/ticket-finder.cjs');
 const { TICKET_VIEWS } = require('../../src/trac-query.cjs');
 
 const formatDateTime = (when) => `at ${when}`;
@@ -19,6 +19,8 @@ const TICKET = {
 	descriptionTruncated: false,
 	url: 'https://core.trac.wordpress.org/ticket/61234'
 };
+// Changed today, so the availability filter's twelve months always hold.
+const FRESH = { ...TICKET, changetime: new Date().toISOString() };
 const many = (n) => Array.from({ length: n }, (_, i) => ({ ...TICKET, id: i + 1 }));
 
 test('the finder has a tab for each list main can read, in the same order, each with its words', () => {
@@ -28,13 +30,13 @@ test('the finder has a tab for each list main can read, in the same order, each 
 
 test('a tab waits for its first answer, then says when its list was read, or that it is empty', () => {
 	assert.equal(finderStatus({ result: null }).waiting, true);
-	const read = finderStatus({ result: { status: 'ok', checkedAt: '2026-11-28T10:00:00Z', tickets: [TICKET] }, formatDateTime });
+	const read = finderStatus({ view: 'good-first-bug', result: { status: 'ok', checkedAt: '2026-11-28T10:00:00Z', tickets: [FRESH] }, formatDateTime });
 	assert.deepEqual(read, { waiting: false, empty: false, failure: null, readAt: 'Read from Trac at 2026-11-28T10:00:00Z' });
 	assert.equal(finderStatus({ result: { status: 'ok', tickets: [] } }).empty, true);
 });
 
 test('a failed read says why, and that the kept list is what is shown when there is one', () => {
-	const kept = finderStatus({ result: { status: 'challenge-timeout', checkedAt: '2026-11-27T09:00:00Z', tickets: [TICKET] }, formatDateTime });
+	const kept = finderStatus({ view: 'good-first-bug', result: { status: 'challenge-timeout', checkedAt: '2026-11-27T09:00:00Z', tickets: [FRESH] }, formatDateTime });
 	assert.match(kept.failure.reason, /human-check/);
 	assert.equal(kept.failure.fallback, 'Showing the list last read at 2026-11-27T09:00:00Z.');
 	assert.equal(kept.readAt, '', 'the fallback says when, so it is not said twice');
@@ -42,6 +44,23 @@ test('a failed read says why, and that the kept list is what is shown when there
 	assert.match(none.failure.reason, /window was closed/);
 	assert.equal(none.failure.fallback, '');
 	assert.equal(none.empty, false, 'a failure is never also the empty state');
+});
+
+test('a tab shows only tickets free to pick up, and on Needs testing an owner does not count', () => {
+	const owned = { ...FRESH, id: 2, owner: 'someone' };
+	const closing = { ...FRESH, id: 3, keywords: ['close'] };
+	const list = [FRESH, owned, closing];
+	assert.deepEqual(availableTickets('good-first-bug', list).map((t) => t.id), [61234]);
+	assert.deepEqual(availableTickets('needs-testing', list).map((t) => t.id), [61234, 2]);
+});
+
+test('a list whose every ticket is taken is the empty state, and a failure kept with only taken tickets promises no list', () => {
+	const taken = [{ ...FRESH, owner: 'someone' }, { ...FRESH, id: 3, keywords: ['reporter-feedback'] }];
+	const read = finderStatus({ view: 'good-first-bug', result: { status: 'ok', checkedAt: '2026-11-28T10:00:00Z', tickets: taken }, formatDateTime });
+	assert.equal(read.empty, true);
+	const failed = finderStatus({ view: 'good-first-bug', result: { status: 'error', checkedAt: '2026-11-27T09:00:00Z', tickets: taken }, formatDateTime });
+	assert.equal(failed.failure.fallback, '');
+	assert.equal(finderStatus({ view: 'needs-testing', result: { status: 'ok', tickets: taken.slice(0, 1) } }).empty, false, 'an owned ticket still shows on Needs testing');
 });
 
 test('an error says what the system said, and a status main has not named yet reads as the general failure', () => {

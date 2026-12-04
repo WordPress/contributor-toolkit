@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TICKET_VIEWS } from '../../trac-query.cjs';
-import { cutShortNote } from '../ticket-finder.cjs';
-import { filterAvailable } from '../../ticket-availability.cjs';
+import { availableTickets, cutShortNote } from '../ticket-finder.cjs';
 
 /**
  * The ticket finder's lists (#745), one per tab. A tab shows the list main
@@ -10,7 +9,9 @@ import { filterAvailable } from '../../ticket-availability.cjs';
  * own answer and page, so a late answer lands in its own tab only.
  *
  * Nothing is read while `enabled` is false: a read can open Trac's
- * human-check window.
+ * human-check window. Each time the finder comes back on screen, each tab
+ * asks main again as it is shown, so a list from hours ago is not kept past
+ * main's ten minutes.
  *
  * @param {Object}  root0
  * @param {boolean} root0.enabled The finder is on screen.
@@ -37,7 +38,11 @@ export function useTicketFinder({ enabled }) {
   }, []);
 
   useEffect(() => {
-    if (!enabled || readOnce.current.has(view)) return;
+    if (!enabled) {
+      readOnce.current.clear();
+      return;
+    }
+    if (readOnce.current.has(view)) return;
     readOnce.current.add(view);
     const tab = view;
     // The kept list, never over an answer that came first.
@@ -57,9 +62,8 @@ export function useTicketFinder({ enabled }) {
     setView,
     result,
     loading: Boolean(loading[view]),
-    // Only tickets free to pick up; "Needs testing" keeps owned ones. The
-    // cut-short note stays on `raw`, since Trac's cap applies before the filter.
-    tickets: filterAvailable(raw, { ignoreOwner: view === 'needs-testing' }),
+    // The cut-short note stays on `raw`, since Trac's cap applies before the filter.
+    tickets: availableTickets(view, raw),
     cutShort: cutShortNote(raw),
     page: pages[view] || 1,
     setPage,

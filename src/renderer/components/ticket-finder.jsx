@@ -77,7 +77,7 @@ function Pager({ words, paged, onPage }) {
 
 // One tab's list, in whichever state finderStatus says it is in.
 function TabBody({ words, tab, finder, browseUrl, onOpen, select }) {
-  const status = finderStatus({ result: finder.result });
+  const status = finderStatus({ view: finder.view, result: finder.result });
   const paged = finderPage(finder.tickets, finder.page);
   // A new page starts at the top of the list, not where the pager was.
   const listRef = useRef(null);

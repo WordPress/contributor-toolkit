@@ -1,11 +1,12 @@
 // What the ticket finder says (#745). The component draws; what is drawn is
 // decided here, as ticket-card.cjs does for the card above it. The lists are
-// main's (trac:find-tickets, trac:cached-tickets), already parsed and, once
-// the availability filter lands, already filtered.
+// main's (trac:find-tickets, trac:cached-tickets), already parsed; which of
+// their tickets a tab shows is availableTickets, below.
 'use strict';
 
 const { __, _n, sprintf } = require('@wordpress/i18n');
 const { TICKET_VIEWS } = require('../trac-query.cjs');
+const { filterAvailable } = require('../ticket-availability.cjs');
 const { tracReadAt } = require('./ticket-card.cjs');
 
 // Trac's cap on a query's rows (`max=200` in src/trac-query.cjs).
@@ -57,19 +58,35 @@ function finderTabs() {
 const localDateTime = (when) => new Date(when).toLocaleString();
 
 /**
+ * The tickets a tab shows: the ones free to pick up. On "Needs testing" an
+ * owner does not count, since anyone can test a patch.
+ *
+ * @param {string} view    The tab.
+ * @param {Array}  tickets The tab's tickets as main sent them.
+ * @return {Array} The ones to show.
+ */
+function availableTickets(view, tickets) {
+	return filterAvailable(tickets, { ignoreOwner: view === 'needs-testing' });
+}
+
+/**
  * Where one tab's list is. A failed read still carries the list last kept,
  * so a failure and rows can be on screen together; its two sentences, why
  * and what is shown instead, are kept apart for the card to place. A status
  * this file does not know reads as the general failure.
  *
+ * Empty and the kept list are judged on what the tab shows, not on what Trac
+ * sent: a list whose every ticket is taken is empty.
+ *
  * @param {Object}   root0
+ * @param {string}   [root0.view]           The tab.
  * @param {Object}   [root0.result]         What main answered, `{ status, tickets, checkedAt, error }`, or null before it has.
  * @param {Function} [root0.formatDateTime] Writes a time the way the reader's locale does.
  * @return {{waiting: boolean, empty: boolean, failure: ({reason: string, fallback: string}|null), readAt: string}} What to say.
  */
-function finderStatus({ result = null, formatDateTime = localDateTime } = {}) {
+function finderStatus({ view, result = null, formatDateTime = localDateTime } = {}) {
 	if (!result) return { waiting: true, empty: false, failure: null, readAt: '' };
-	const tickets = Array.isArray(result.tickets) ? result.tickets : [];
+	const tickets = availableTickets(view, result.tickets);
 	const ok = result.status === 'ok';
 	let failure = null;
 	if (!ok) {
@@ -174,4 +191,4 @@ function ticketRow(ticket, { formatDate = localDate } = {}) {
 	};
 }
 
-module.exports = { TRAC_LIST_CAP, PAGE_SIZE, finderWords, finderTabs, finderStatus, cutShortNote, finderPage, ticketRow };
+module.exports = { TRAC_LIST_CAP, PAGE_SIZE, finderWords, finderTabs, availableTickets, finderStatus, cutShortNote, finderPage, ticketRow };

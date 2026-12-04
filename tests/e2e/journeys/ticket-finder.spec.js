@@ -113,6 +113,12 @@ test( 'the finder lists open tickets by tab, keeps a failed tab\'s last list in 
 	await ui.finderStartButton( page, 60999 ).click();
 	await ui.workItemNumber( page, '60999' ).first().waitFor( { timeout: 30_000 } );
 	await expect( finder ).toHaveCount( 0 );
+
+	// INVARIANT — the finder brought back asks main again for the tab it
+	// shows, rather than keeping the list from before it folded.
+	await page.getByRole( 'button', { name: 'Find another ticket', exact: true } ).click();
+	await expect( finder ).toBeVisible();
+	await expect.poll( async () => ( await asked( app ) ).asked.slice( 3 ) ).toEqual( [ { view: 'needs-testing', force: false } ] );
 } );
 
 test( 'a long tab shows ten tickets a page, with the first, previous, next and last pages a click away', async ( { session } ) => {
