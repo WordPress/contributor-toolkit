@@ -84,13 +84,13 @@ function normalizeDate(value) {
 /**
  * Checks if this is one ticket that should show up in its tab.
  *
- * @param {Object}  ticket One ticket object, shaped like what
- *   trac-query.cjs's parseTicketCsv returns.
+ * @param {Object}  ticket             One ticket object, shaped like what
+ *                                     trac-query.cjs's parseTicketCsv returns.
  * @param {Object}  [opts]
  * @param {boolean} [opts.ignoreOwner] Pass true for the "Needs testing" tab,
- *   which doesn't care who owns the ticket.
- * @param {Date}    [opts.now] Lets tests pretend it's a different day;
- *   defaults to the real current time.
+ *                                     which doesn't care who owns the ticket.
+ * @param {Date}    [opts.now]         Lets tests pretend it's a different day;
+ *                                     defaults to the real current time.
  * @return {boolean}
  */
 
@@ -119,8 +119,8 @@ function isAvailable(ticket, opts = {}) {
  * Runs isAvailable over a whole list and keeps only the tickets that pass.
  *
  * @param {Array<Object>} tickets The list from trac-query.cjs's
- *   parseTicketCsv.
- * @param {Object} [opts] Same options as isAvailable.
+ *                                parseTicketCsv.
+ * @param {Object}        [opts]  Same options as isAvailable.
  * @return {Array<Object>}
  */
 function filterAvailable(tickets, opts = {}) {
