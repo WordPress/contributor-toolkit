@@ -165,20 +165,63 @@ function cutDescription(text) {
 	return { description: text.slice(0, end), descriptionTruncated: true };
 }
 
+// Trac heads its CSV with each field's label, not its name: `Summary`,
+// `Status`, and `Created` / `Modified` for `time` / `changetime`. Headers are
+// matched without regard to case, and the two dates are found by label.
+const HEADER_FIELDS = Object.freeze({ created: 'time', modified: 'changetime' });
+
+// Trac writes a date in the CSV as `11/19/2026 04:16:23 AM`: month first,
+// a 12-hour clock, no zone.
+const TRAC_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2}):(\d{2}) ([AP]M)$/i;
+
+/**
+ * A CSV date as an ISO time, `2026-11-19T04:16:23Z`.
+ *
+ * The CSV carries no zone, and the date is read as UTC. That comes from
+ * comparing Trac against itself: a ticket page, read without a signed-in
+ * session, links each date to the timeline at its ISO time, and the
+ * link's title gives the same moment in the CSV's format. In the saved
+ * pages the tests use (trac-ticket-info.test.cjs) the two agree to the
+ * second and the link ends in `Z`, for an August and a February date
+ * alike, so there is no daylight saving shift either. A live CSV read
+ * through the app's own session agreed too: #66739's Modified read here as
+ * 2026-12-02T22:05:37Z, the moment its ticket page links the timeline to.
+ *
+ * @param {string} text
+ * @return {string} Empty when the text is not a Trac date.
+ */
+function tracDateToIso(text) {
+	const m = TRAC_DATE.exec(text);
+	if (!m) return '';
+	const [hour12, minute, second] = m.slice(4, 7).map(Number);
+	if (hour12 < 1 || hour12 > 12 || minute > 59 || second > 59) return '';
+	const [month, day, year] = m.slice(1, 4).map(Number);
+	const hour = (hour12 % 12) + (m[7].toUpperCase() === 'PM' ? 12 : 0);
+	const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+	// Date.UTC rolls 02/30 over into March; a date that moved was not real.
+	if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+	return date.toISOString().replace('.000Z', 'Z');
+}
+
 /**
  * Reads Trac's CSV query export into ticket records.
  *
  * @param {string} text The response body.
  * @return {Array<{id: number, summary: string, status: string, owner: string, type: string, component: string, milestone: string, keywords: string[], time: string, changetime: string, description: string, descriptionTruncated: boolean, url: string}>|null}
- *   Null when the text is not a Trac ticket CSV (its first column is not
- *   `id`), which is how the caller tells Trac's challenge page from a query
- *   that found nothing; an empty array for the latter.
+ *   `time` (opened) and `changetime` (last changed) are ISO times, or empty
+ *   when Trac sent none it could be read from. Null when the text is not a
+ *   Trac ticket CSV (its first column is not `id`), which is how the caller
+ *   tells Trac's challenge page from a query that found nothing; an empty
+ *   array for the latter.
  */
 function parseTicketCsv(text) {
 	if (typeof text !== 'string') return null;
 	// Trac starts its CSV with a UTF-8 byte order mark, which survives decoding.
 	const rows = parseCsvRows(text.replace(/^\uFEFF/, ''));
-	const header = (rows[0] || []).map((name) => name.trim());
+	const header = (rows[0] || []).map((label) => {
+		const name = label.trim().toLowerCase();
+		return HEADER_FIELDS[name] || name;
+	});
 	if (header[0] !== 'id') return null;
 
 	const column = new Map(header.map((name, index) => [name, index]));
@@ -196,8 +239,8 @@ function parseTicketCsv(text) {
 			component: cell('component'),
 			milestone: cell('milestone'),
 			keywords: splitKeywords(cell('keywords')),
-			time: cell('time'),
-			changetime: cell('changetime'),
+			time: tracDateToIso(cell('time')),
+			changetime: tracDateToIso(cell('changetime')),
 			...cutDescription(cell('description')),
 			url: ticketUrl(id)
 		});
