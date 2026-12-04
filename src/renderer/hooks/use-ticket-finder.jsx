@@ -57,8 +57,8 @@ export function useTicketFinder({ enabled }) {
     setView,
     result,
     loading: Boolean(loading[view]),
-    // Stand-in for the availability filter (#745): becomes
-    // `filterAvailable(raw, view)`. The cut-short note stays on `raw`.
+    // Only tickets free to pick up; "Needs testing" keeps owned ones. The
+    // cut-short note stays on `raw`, since Trac's cap applies before the filter.
     tickets: filterAvailable(raw, { ignoreOwner: view === 'needs-testing' }),
     cutShort: cutShortNote(raw),
     page: pages[view] || 1,
