@@ -105,4 +105,27 @@ function finderStartAnswer({ asking, failed, linked }) {
 	return null;
 }
 
-module.exports = { sameTicket, startButton, findAnotherWords, finderPlacement, finderStartAnswer };
+/**
+ * What to do each time a link started from the finder pauses or finishes,
+ * and whether to keep remembering that the finder started it.
+ *
+ * A question about loose edits is a pause, not the end: the link carries on
+ * once it is answered, and the focus has to reach the ticket then, so the
+ * finder's link is remembered through it. The question takes the focus once,
+ * when it first appears. Anything else ends the link, and a question closed
+ * without an answer ends it with nothing to move, so a later link from the
+ * card cannot pick it up.
+ *
+ * @param {Object}  root0
+ * @param {boolean} root0.asking  The card is asking what happens to loose edits.
+ * @param {boolean} root0.failed  The card is showing a refusal.
+ * @param {boolean} root0.linked  The ticket chosen is the one now linked.
+ * @param {boolean} root0.focused The question already took the focus for this link.
+ * @return {{move: ?{target: ('answer'|'ticket'), focus: boolean}, keep: boolean}} Where the page goes, if anywhere, and whether the link is still the finder's.
+ */
+function finderStartStep({ asking, failed, linked, focused }) {
+	if (asking) return { move: focused ? null : finderStartAnswer({ asking }), keep: true };
+	return { move: finderStartAnswer({ asking, failed, linked }), keep: false };
+}
+
+module.exports = { sameTicket, startButton, findAnotherWords, finderPlacement, finderStartAnswer, finderStartStep };

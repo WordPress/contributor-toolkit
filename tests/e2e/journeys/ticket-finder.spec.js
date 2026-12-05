@@ -26,7 +26,8 @@ const ticket = ( id, rest ) => ( {
 	milestone: 'Awaiting Review',
 	keywords: [],
 	time: '2026-03-02T09:15:40Z',
-	changetime: '2026-11-20T14:03:12Z',
+	// A day ago, so the finder's twelve-month window never ages it out.
+	changetime: new Date( Date.now() - 24 * 60 * 60 * 1000 ).toISOString(),
 	description: '',
 	descriptionTruncated: false,
 	url: `https://core.trac.wordpress.org/ticket/${ id }`,

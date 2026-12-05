@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TICKET_VIEWS } from '../../trac-query.cjs';
-import { availableTickets, cutShortNote } from '../ticket-finder.cjs';
+import { availableTickets, cutShortNote, onShow, withAnswer, withKept } from '../ticket-finder.cjs';
 
 /**
  * The ticket finder's lists (#745), one per tab. A tab shows the list main
@@ -28,26 +28,26 @@ export function useTicketFinder({ enabled }) {
     setLoading((prev) => ({ ...prev, [tab]: true }));
     try {
       const answer = await window.api.findTracTickets(tab, { force });
-      if (answer) setResults((prev) => ({ ...prev, [tab]: answer }));
+      setResults((prev) => ({ ...prev, [tab]: withAnswer(prev[tab] || null, answer) }));
     } catch (e) {
       // The call itself failed; the list already shown stays under the failure.
-      setResults((prev) => ({ ...prev, [tab]: { ...prev[tab], status: 'error', error: String(e?.message || e), tickets: prev[tab]?.tickets || [] } }));
+      const failed = { ok: false, status: 'error', error: String(e?.message || e) };
+      setResults((prev) => ({ ...prev, [tab]: withAnswer(prev[tab] || null, failed) }));
     } finally {
       setLoading((prev) => ({ ...prev, [tab]: false }));
     }
   }, []);
 
   useEffect(() => {
-    if (!enabled) {
-      readOnce.current.clear();
-      return;
-    }
-    if (readOnce.current.has(view)) return;
+    const next = onShow({ enabled, read: readOnce.current.has(view) });
+    if (next === 'forget') readOnce.current.clear();
+    if (next !== 'read') return;
     readOnce.current.add(view);
     const tab = view;
-    // The kept list, never over an answer that came first.
+    // The kept list, never over an answer that came first. Losing it costs
+    // nothing: the read below answers either way, and says why if it fails.
     window.api.cachedTracTickets(tab).then((kept) => {
-      if (kept) setResults((prev) => (prev[tab] ? prev : { ...prev, [tab]: kept }));
+      setResults((prev) => ({ ...prev, [tab]: withKept(prev[tab] || null, kept) }));
     }).catch(() => {});
     read(tab, false);
   }, [enabled, view, read]);

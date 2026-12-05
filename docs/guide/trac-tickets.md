@@ -23,7 +23,7 @@ When no ticket is linked, the **Find a ticket** card under the panel lists open 
 
 - **Good first bugs** — small bugs picked out for first-time contributors.
 - **Needs a patch** — tickets waiting for someone to write the code.
-- **Needs testing** — patches waiting for someone to try them. No code needed.
+- **Needs testing** — patches waiting for someone to try them. No code needed. This tab also lists tickets that have an owner, because anyone can test a patch: an owner here means someone wrote the patch, not that the testing is taken.
 
 Click **Show details** under a ticket to read its milestone, keywords, dates and the start of its description, or its summary to open it on Trac. **See all on Trac** opens the tab's whole list in your browser.
 

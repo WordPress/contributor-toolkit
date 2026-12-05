@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { TRAC_LIST_CAP, finderTabs, availableTickets, finderStatus, cutShortNote, finderPage, ticketRow } = require('../../src/renderer/ticket-finder.cjs');
+const { TRAC_LIST_CAP, finderTabs, availableTickets, finderStatus, withAnswer, withKept, onShow, cutShortNote, finderPage, ticketRow } = require('../../src/renderer/ticket-finder.cjs');
 const { TICKET_VIEWS } = require('../../src/trac-query.cjs');
 
 const formatDateTime = (when) => `at ${when}`;
@@ -112,4 +112,37 @@ test('a ticket with nothing but its number has no details, and a time that is no
 	assert.deepEqual(bare.facts, []);
 	assert.equal(bare.meta, '');
 	assert.equal(bare.hasDetails, false);
+});
+
+test('an answer replaces the list, even with nothing, and a failure with no tickets of its own keeps the list and time shown', () => {
+	const shown = { ok: true, status: 'ok', checkedAt: '2026-11-28T10:00:00Z', tickets: [FRESH] };
+	const empty = { ok: true, status: 'ok', checkedAt: '2026-11-28T11:00:00Z', tickets: [] };
+	assert.equal(withAnswer(shown, empty), empty);
+	const thrown = { ok: false, status: 'error', tickets: [], error: 'Error: disk full' };
+	assert.deepEqual(withAnswer(shown, thrown), { ...thrown, tickets: [FRESH], checkedAt: '2026-11-28T10:00:00Z' });
+	// Kept under the failure, the list is still said to be the one last read.
+	const status = finderStatus({ view: 'good-first-bug', result: withAnswer(shown, thrown), formatDateTime });
+	assert.equal(status.failure.fallback, 'Showing the list last read at 2026-11-28T10:00:00Z.');
+	// A failure that brings main's own kept list is taken as it is.
+	const keptByMain = { ok: false, status: 'challenge-timeout', checkedAt: '2026-11-27T09:00:00Z', tickets: [TICKET] };
+	assert.equal(withAnswer(shown, keptByMain), keptByMain);
+	// Before anything is shown there is nothing to keep, and no answer changes nothing.
+	assert.equal(withAnswer(null, thrown), thrown);
+	assert.equal(withAnswer(shown, null), shown);
+});
+
+test('the kept list fills a tab only until an answer has come, whichever arrives first', () => {
+	const kept = { ok: true, status: 'ok', checkedAt: '2026-11-28T09:00:00Z', tickets: [TICKET] };
+	const answer = { ok: true, status: 'ok', checkedAt: '2026-11-28T10:00:00Z', tickets: [FRESH] };
+	// Kept list first, then the answer replaces it.
+	assert.equal(withAnswer(withKept(null, kept), answer), answer);
+	// The answer first: the kept list arriving late does not replace it.
+	assert.equal(withKept(withAnswer(null, answer), kept), answer);
+	assert.equal(withKept(null, null), null);
+});
+
+test('nothing is read while the finder is hidden, and each tab reads again once it is back', () => {
+	assert.equal(onShow({ enabled: false, read: true }), 'forget');
+	assert.equal(onShow({ enabled: true, read: false }), 'read');
+	assert.equal(onShow({ enabled: true, read: true }), 'none');
 });

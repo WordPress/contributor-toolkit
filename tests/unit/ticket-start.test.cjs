@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sameTicket, startButton, findAnotherWords, finderPlacement, finderStartAnswer } = require('../../src/renderer/ticket-start.cjs');
+const { sameTicket, startButton, findAnotherWords, finderPlacement, finderStartAnswer, finderStartStep } = require('../../src/renderer/ticket-start.cjs');
 
 const branch = (ticketId) => ({ ref: `ticket/${ticketId}`, ticketId, baseOid: 'abc123', lastUsedAt: null });
 const HELD = 'Wait for the build to finish.';
@@ -90,4 +90,20 @@ test('finderPlacement: a site still being set up, or one on GitHub issues, has n
 		assert.deepEqual(finderPlacement({ setUp: false, trac: true, linkedTicket: null, findingAnother }), { finder: false, foldLine: false });
 		assert.deepEqual(finderPlacement({ setUp: true, trac: false, linkedTicket: 60001, findingAnother }), { finder: false, foldLine: false });
 	}
+});
+
+// --- finderStartStep -----------------------------------------------------------
+
+test('finderStartStep: a question takes the focus once, and the link stays the finder\'s until it is answered', () => {
+	assert.deepEqual(finderStartStep({ asking: true, failed: false, linked: false, focused: false }), { move: { target: 'answer', focus: true }, keep: true });
+	assert.deepEqual(finderStartStep({ asking: true, failed: false, linked: false, focused: true }), { move: null, keep: true });
+});
+
+test('finderStartStep: once the question is answered and the ticket linked, the focus goes to it', () => {
+	assert.deepEqual(finderStartStep({ asking: false, failed: false, linked: true, focused: true }), { move: { target: 'ticket', focus: true }, keep: false });
+});
+
+test('finderStartStep: a question closed unanswered, or a refusal, ends the finder\'s link', () => {
+	assert.deepEqual(finderStartStep({ asking: false, failed: false, linked: false, focused: true }), { move: null, keep: false });
+	assert.deepEqual(finderStartStep({ asking: false, failed: true, linked: false, focused: true }), { move: { target: 'answer', focus: false }, keep: false });
 });

@@ -32,7 +32,8 @@ const ticket = ( id ) => ( {
 	milestone: 'Awaiting Review',
 	keywords: [ 'good-first-bug' ],
 	time: '2026-03-02T09:15:40Z',
-	changetime: '2026-11-20T14:03:12Z',
+	// A day ago, so the finder's twelve-month window never ages it out.
+	changetime: new Date( Date.now() - 24 * 60 * 60 * 1000 ).toISOString(),
 	description: '',
 	descriptionTruncated: false,
 	url: `https://core.trac.wordpress.org/ticket/${ id }`,
@@ -87,6 +88,10 @@ test( 'a ticket chosen far down the finder, with edits loose on trunk, brings th
 	expect( fs.readFileSync( path.join( site.dir, LOGIN ), 'utf8' ) ).toBe( MY_EDIT );
 	await expect( finder ).toHaveCount( 0 );
 	await expect( page.getByRole( 'button', { name: 'Find another ticket', exact: true } ) ).toBeVisible();
+
+	// INVARIANT — the answer that was pressed went with the question, so the
+	// focus is on the ticket now linked, not lost to the page.
+	await expect( ui.workItemNumber( page, '61239' ).first() ).toBeFocused();
 } );
 
 test( 'a linked ticket folds the finder to one line, which brings it back to switch tickets, and back again to continue the first', async ( { session } ) => {

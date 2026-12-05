@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { finderStartAnswer, sameTicket } from '../ticket-start.cjs';
+import { finderStartStep, sameTicket } from '../ticket-start.cjs';
 
 /**
  * Starting work from the ticket finder (#745). Choosing a ticket is the
@@ -38,6 +38,7 @@ export function useTicketStart({ isActive, linkedTicket, link, saving, asking, f
   const [findingAnother, setFindingAnother] = useState(false);
   const answerRef = useRef(null);
   const startedRef = useRef(null);
+  const focusedRef = useRef(false);
 
   // Any change of ticket, chosen in the finder or anywhere else, folds the
   // finder that a linked ticket brought back.
@@ -45,17 +46,20 @@ export function useTicketStart({ isActive, linkedTicket, link, saving, asking, f
 
   const start = useCallback((ticket) => {
     startedRef.current = ticket.id;
+    focusedRef.current = false;
     link(ticket.id);
   }, [link]);
 
-  // Read once the link has finished: the question is raised, a refusal set
-  // and the new ticket named before `saving` drops, so by then whichever it
-  // was is on screen.
+  // Read each time the link pauses or finishes: the question is raised, a
+  // refusal set and the new ticket named before `saving` drops, so by then
+  // whichever it was is on screen. A question keeps the link the finder's,
+  // so the focus still reaches the ticket once it is answered.
   useEffect(() => {
     if (saving || startedRef.current === null) return;
     const started = startedRef.current;
-    startedRef.current = null;
-    const answer = finderStartAnswer({ asking, failed, linked: sameTicket(started, linkedTicket) });
+    const { move: answer, keep } = finderStartStep({ asking, failed, linked: sameTicket(started, linkedTicket), focused: focusedRef.current });
+    if (keep) focusedRef.current = true;
+    else startedRef.current = null;
     if (!answer || !isActive) return;
     // The ticket's heading is its link to Trac, a button, so it can take the
     // focus without being made focusable for this.

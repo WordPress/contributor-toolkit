@@ -110,6 +110,51 @@ function finderStatus({ view, result = null, formatDateTime = localDateTime } = 
 }
 
 /**
+ * A tab's state once main has answered a read. A successful answer replaces
+ * the list, even with an empty one. A failure that carries no tickets of its
+ * own (main's handler threw, or the call itself failed) keeps the list and
+ * the time already shown, so the failure sits over the last list rather than
+ * wiping it.
+ *
+ * @param {?Object} shown  The tab's state before the answer, or null.
+ * @param {?Object} answer What main answered, or null for no answer.
+ * @return {?Object} The tab's state after it.
+ */
+function withAnswer(shown, answer) {
+	if (!answer) return shown;
+	if (answer.status === 'ok' || (answer.tickets && answer.tickets.length) || !shown) return answer;
+	return { ...answer, tickets: shown.tickets || [], checkedAt: shown.checkedAt };
+}
+
+/**
+ * A tab's state once main's kept list has come back. The kept list is only
+ * a stand-in until the read answers, so it never replaces an answer that
+ * came first.
+ *
+ * @param {?Object} shown The tab's state before it, or null.
+ * @param {?Object} kept  The kept list, or null when main kept none.
+ * @return {?Object} The tab's state after it.
+ */
+function withKept(shown, kept) {
+	return shown || kept || null;
+}
+
+/**
+ * What the finder does about one tab when it renders: nothing is read while
+ * it is off screen, and each time it comes back each tab reads again as it
+ * is shown, so a list from hours ago is not kept past main's ten minutes.
+ *
+ * @param {Object}  root0
+ * @param {boolean} root0.enabled The finder is on screen.
+ * @param {boolean} root0.read    This tab has read since the finder came on screen.
+ * @return {('forget'|'read'|'none')} `forget` clears what was read, `read` reads this tab.
+ */
+function onShow({ enabled, read }) {
+	if (!enabled) return 'forget';
+	return read ? 'none' : 'read';
+}
+
+/**
  * Whether a tab's list may have been cut at Trac's cap. Measured on the list
  * as Trac sent it, before the availability filter.
  *
@@ -191,4 +236,4 @@ function ticketRow(ticket, { formatDate = localDate } = {}) {
 	};
 }
 
-module.exports = { TRAC_LIST_CAP, PAGE_SIZE, finderWords, finderTabs, availableTickets, finderStatus, cutShortNote, finderPage, ticketRow };
+module.exports = { TRAC_LIST_CAP, PAGE_SIZE, finderWords, finderTabs, availableTickets, finderStatus, withAnswer, withKept, onShow, cutShortNote, finderPage, ticketRow };
