@@ -34,6 +34,9 @@ test('no site to put it in: the ticket waits on one being created', () => {
 	assert.equal(notice.state, 'no-sites');
 	assert.ok(notice.title.includes('62281'));
 	assert.equal(notice.confirmLabel, null, 'there is no site to link it to yet');
+	// A window with no sites has no sidebar, so the sentence cannot send the
+	// contributor to one (#800).
+	assert.doesNotMatch(notice.body, /sidebar/i);
 });
 
 test('a link for the ticket the site is already on is not a question', () => {
