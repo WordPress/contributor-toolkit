@@ -1061,9 +1061,12 @@ test( 'the Logs are fully translatable: their tabs, the notes in an empty pane, 
 	expect( await inTray() ).toEqual( [] );
 	await tab( pseudoLocalize( 'Build watch' ) ).click();
 	// The server's pane has a note too, so the watch's is the one on screen
-	// only once its tab is the selected one.
+	// only once its tab is the selected one. The pane just left is in the
+	// document for a frame more, with its note in it, so the note is looked
+	// for in the watch's own panel, which is named by its tab.
 	await expect( tab( pseudoLocalize( 'Build watch' ) ) ).toHaveAttribute( 'aria-selected', 'true' );
-	await expect( tray.locator( '.log-pane-note' ) ).toBeVisible( { timeout: 30_000 } );
+	const watchPanel = tray.getByRole( 'tabpanel', { name: pseudoLocalize( 'Build watch' ), exact: true } );
+	await expect( watchPanel.locator( '.log-pane-note' ) ).toBeVisible( { timeout: 30_000 } );
 	expect( await inTray() ).toEqual( [] );
 	await tab( pseudoLocalize( 'Debug.log' ) ).click();
 	await expect( tray.getByText( pseudoLocalize( 'The log file appears once the dev server has run.' ), { exact: true } ) ).toBeVisible();
