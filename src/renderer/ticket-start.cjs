@@ -116,16 +116,25 @@ function finderStartAnswer({ asking, failed, linked }) {
  * without an answer ends it with nothing to move, so a later link from the
  * card cannot pick it up.
  *
+ * A site that is not on screen moves nothing: whatever move it has waits,
+ * with the link kept, until the site is shown again, so a contributor who
+ * looked at another site meanwhile still lands on the question, the refusal
+ * or the ticket when they come back.
+ *
  * @param {Object}  root0
- * @param {boolean} root0.asking  The card is asking what happens to loose edits.
- * @param {boolean} root0.failed  The card is showing a refusal.
- * @param {boolean} root0.linked  The ticket chosen is the one now linked.
- * @param {boolean} root0.focused The question already took the focus for this link.
+ * @param {boolean} root0.asking       The card is asking what happens to loose edits.
+ * @param {boolean} root0.failed       The card is showing a refusal.
+ * @param {boolean} root0.linked       The ticket chosen is the one now linked.
+ * @param {boolean} root0.focused      The question already took the focus for this link.
+ * @param {boolean} [root0.shown=true] The site is the one on screen.
  * @return {{move: ?{target: ('answer'|'ticket'), focus: boolean}, keep: boolean}} Where the page goes, if anywhere, and whether the link is still the finder's.
  */
-function finderStartStep({ asking, failed, linked, focused }) {
-	if (asking) return { move: focused ? null : finderStartAnswer({ asking }), keep: true };
-	return { move: finderStartAnswer({ asking, failed, linked }), keep: false };
+function finderStartStep({ asking, failed, linked, focused, shown = true }) {
+	const step = asking
+		? { move: focused ? null : finderStartAnswer({ asking }), keep: true }
+		: { move: finderStartAnswer({ asking, failed, linked }), keep: false };
+	if (!shown && step.move) return { move: null, keep: true };
+	return step;
 }
 
 module.exports = { sameTicket, startButton, findAnotherWords, finderPlacement, finderStartAnswer, finderStartStep };

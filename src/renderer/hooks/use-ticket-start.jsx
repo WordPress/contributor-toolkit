@@ -58,14 +58,9 @@ export function useTicketStart({ isActive, linkedTicket, link, saving, asking, f
   useEffect(() => {
     if (saving || startedRef.current === null) return;
     const started = startedRef.current;
-    const { move: answer, keep } = finderStartStep({ asking, failed, linked: sameTicket(started, linkedTicket), focused: focusedRef.current });
-    if (!answer) {
-      if (!keep) startedRef.current = null;
-      return;
-    }
-    // A site not on screen keeps its move, whatever it is, until it comes back.
-    if (!isActive) return;
+    const { move: answer, keep } = finderStartStep({ asking, failed, linked: sameTicket(started, linkedTicket), focused: focusedRef.current, shown: isActive });
     if (!keep) startedRef.current = null;
+    if (!answer) return;
     // The ticket's heading is its link to Trac, a button, so it can take the
     // focus without being made focusable for this.
     const el = answer.target === 'answer' ? answerRef.current : containerRef.current?.querySelector('.ticket-heading h3 button');

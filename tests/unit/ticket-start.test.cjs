@@ -107,3 +107,19 @@ test('finderStartStep: a question closed unanswered, or a refusal, ends the find
 	assert.deepEqual(finderStartStep({ asking: false, failed: false, linked: false, focused: true }), { move: null, keep: false });
 	assert.deepEqual(finderStartStep({ asking: false, failed: true, linked: false, focused: true }), { move: { target: 'answer', focus: false }, keep: false });
 });
+
+test('finderStartStep: a site not on screen keeps its question, refusal or linked ticket until it is shown again', () => {
+	const hidden = { focused: false, shown: false };
+	assert.deepEqual(finderStartStep({ ...hidden, asking: true, failed: false, linked: false }), { move: null, keep: true });
+	assert.deepEqual(finderStartStep({ ...hidden, asking: false, failed: true, linked: false }), { move: null, keep: true });
+	assert.deepEqual(finderStartStep({ ...hidden, asking: false, failed: false, linked: true }), { move: null, keep: true });
+});
+
+test('finderStartStep: a question asked while its site was hidden takes the focus when the site is shown', () => {
+	assert.deepEqual(finderStartStep({ asking: true, failed: false, linked: false, focused: false, shown: true }), { move: { target: 'answer', focus: true }, keep: true });
+});
+
+test('finderStartStep: a link with nothing left to move ends at once, shown or not', () => {
+	assert.deepEqual(finderStartStep({ asking: false, failed: false, linked: false, focused: true, shown: false }), { move: null, keep: false });
+	assert.deepEqual(finderStartStep({ asking: true, failed: false, linked: false, focused: true, shown: false }), { move: null, keep: true });
+});
