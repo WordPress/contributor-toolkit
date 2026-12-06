@@ -53,13 +53,13 @@ export function useTicketStart({ isActive, linkedTicket, link, saving, asking, f
   // Read each time the link pauses or finishes: the question is raised, a
   // refusal set and the new ticket named before `saving` drops, so by then
   // whichever it was is on screen. A question keeps the link the finder's,
-  // so the focus still reaches the ticket once it is answered.
+  // so the focus still reaches the ticket once it is answered. A site that is
+  // not on screen moves nothing, and the move waits for it to come back.
   useEffect(() => {
     if (saving || startedRef.current === null) return;
     const started = startedRef.current;
     const { move: answer, keep } = finderStartStep({ asking, failed, linked: sameTicket(started, linkedTicket), focused: focusedRef.current });
-    if (keep) focusedRef.current = true;
-    else startedRef.current = null;
+    if (!keep) startedRef.current = null;
     if (!answer || !isActive) return;
     // The ticket's heading is its link to Trac, a button, so it can take the
     // focus without being made focusable for this.
@@ -70,6 +70,9 @@ export function useTicketStart({ isActive, linkedTicket, link, saving, asking, f
     if (!answer.focus) return;
     const target = answer.target === 'answer' ? el.querySelector('button:not([disabled])') : el;
     target?.focus({ preventScroll: true });
+    // Counted only once the question really has the focus: one asked while
+    // another site was on screen still takes it when this site comes back.
+    if (keep && target && target.ownerDocument.activeElement === target) focusedRef.current = true;
   }, [saving, asking, failed, linkedTicket, isActive, containerRef]);
 
   const toggleFindAnother = useCallback(() => setFindingAnother((open) => !open), []);
