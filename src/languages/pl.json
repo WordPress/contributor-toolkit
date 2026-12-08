@@ -1,5 +1,5 @@
 {
-	"translation-revision-date": "2026-10-28 12:35:22+0000",
+	"translation-revision-date": "2026-12-03 23:17:02+0000",
 	"generator": "GlotPress/4.1.0",
 	"domain": "messages",
 	"locale_data": {
@@ -9,55 +9,158 @@
 				"plural-forms": "nplurals=3; plural=(n == 1) ? 0 : ((n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2);",
 				"lang": "pl"
 			},
-			"Set up Xdebug for %s": [],
+			"Sublime Text": [
+				"Sublime Text"
+			],
+			"Press the Debugger’s play button, choose “Listen for Xdebug”, then press play again. Set a breakpoint, and load the site.": [],
+			"Copy project file": [
+				"Kopiuj plik projektu"
+			],
+			"Save this in the site’s folder as <code>xdebug.sublime-project</code>, and open it with <b>Project → Open Project</b>:": [
+				"Zapisz to w katalogu witryny jako <code>xdebug.sublime-project</code> i otwórz za pomocą <b>Projekt → Otwórz projekt</b>:"
+			],
+			"Sublime Text debugs PHP with the <b>Debugger</b> package and its PHP adapter, which needs Node.js. If you haven’t set them up, follow the <link>Debugger package’s setup guide</link>.": [
+				"Sublime Text obsługuje debugowanie kodu PHP za pomocą pakietu <b>Debugger</b> i jego adaptera PHP, które wymagają Node.js. Jeśli jeszcze ich nie skonfigurowałeś, skorzystaj z <link>instrukcji konfiguracji pakietu Debugger</link>."
+			],
+			"Set up Xdebug for %s": [
+				"Skonfiguruj Xdebug dla %s"
+			],
 			"Link #%d": [],
 			"#%1$d is a pull request. It fixes %2$s. Link that issue instead, or use Check out a pull request to test it.": [],
-			"#%d is a pull request, not an issue, and its description does not say which issue here it fixes. To test it, use Check out a pull request.": [],
+			"#%d is a pull request, not an issue, and its description does not say which issue here it fixes. To test it, use Check out a pull request.": [
+				"#%d to pull request, a nie zgłoszenie, i w jego opisie nie ma informacji, które z tutejszych zgłoszeń naprawia. Aby to przetestować, użyj opcji „Sprawdź pull request”."
+			],
 			"What “Open in” in the site’s menu and the files under “Changed files” open in, and which editor’s Xdebug setup the site’s details offer. With “Ask each time”, or an editor that is no longer installed, the app asks which to use.": [],
-			"Zed": [],
-			"PhpStorm": [],
-			"Cursor": [],
-			"VS Code": [],
-			"Xdebug is turned on, but this site started before that. Restart the server to use it.": [],
-			"This site started without Xdebug because another site’s server had it. Restart the server to use it.": [],
-			"Xdebug is on for %s. Stop that site’s server, then restart this one to use it here.": [],
-			"Xdebug is still on for this site until you restart the server.": [],
-			"Absolute path on the server": [],
-			"File/Directory": [],
-			"Port": [],
-			"Host": [],
-			"Cancel the development server start": [],
-			"Dev server start cancelled.": [],
-			"Copy debug.json": [],
-			"Open the site’s folder, and put this in <code>.zed/debug.json</code>:": [],
-			"Run <b>zed: extensions</b> from the command palette, and install <b>PHP</b>. Its Xdebug adapter is what Zed debugs PHP with.": [],
-			"In <b>Run and Debug</b>, start “Listen for Xdebug”, set a breakpoint, and load the site.": [],
-			"Copy launch.json": [],
-			"Open the site’s folder, and put this in <code>.vscode/launch.json</code>:": [],
-			"Install the <b>PHP Debug</b> extension by Xdebug.": [],
-			"Every site’s server sends Xdebug to port %d, so only one running site has Xdebug at a time: the first one started with it.": [],
-			"Couldn’t copy to clipboard.": [],
-			"Copied to clipboard": [],
-			"If the site starts on another port, PhpStorm asks which server it is; update the Host above.": [],
-			"Set up %s": [],
-			"Turn on <b>Run → Start Listening for PHP Debug Connections</b>, set a breakpoint, and load the site.": [],
-			"In <b>Settings → PHP → Servers</b>, add a server with Xdebug as its debugger, turn on “Use path mappings”, and enter:": [],
-			"In <b>Settings → PHP → Debug</b>, make sure Debug port includes %d, and turn off both “Force break at first line” options.": [],
-			"If Zed says no debug tasks were found, the PHP extension is not installed.": [],
-			"Run <b>debugger: start</b> from the command palette, choose “Listen for Xdebug”, set a breakpoint, and load the site.": [],
-			"Set up Xdebug for your editor": [],
-			"Stop on breakpoints in VS Code. Slows every request, so leave it off unless you are debugging. The site’s details show how to connect.": [],
-			"Step debugging (Xdebug)": [],
+			"Zed": [
+				"Zed"
+			],
+			"PhpStorm": [
+				"PhpStorm"
+			],
+			"Cursor": [
+				"Cursor"
+			],
+			"VS Code": [
+				"VS Code"
+			],
+			"Xdebug is turned on, but this site started before that. Restart the server to use it.": [
+				"Xdebug jest włączony, ale ta witryna została uruchomiona wcześniej. Uruchom ponownie serwer, aby z niego skorzystać."
+			],
+			"This site started without Xdebug because another site’s server had it. Restart the server to use it.": [
+				"Ta witryna uruchomiła się bez Xdebug, ponieważ był on już uruchomiony na serwerze innej witryny. Uruchom ponownie serwer, aby z niego skorzystać."
+			],
+			"Xdebug is on for %s. Stop that site’s server, then restart this one to use it here.": [
+				"Xdebug jest włączony dla %s. Zatrzymaj serwer tej witryny, a następnie uruchom ponownie ten, aby użyć go tutaj."
+			],
+			"Xdebug is still on for this site until you restart the server.": [
+				"Xdebug nadal jest włączony dla tej witryny, dopóki nie uruchomisz ponownie serwera."
+			],
+			"Absolute path on the server": [
+				"Absolutna ścieżka na serwerze"
+			],
+			"File/Directory": [
+				"Plik/Katalog"
+			],
+			"Port": [
+				"Port"
+			],
+			"Host": [
+				"Serwer"
+			],
+			"Cancel the development server start": [
+				"Anuluj uruchamianie serwera deweloperskiego"
+			],
+			"Dev server start cancelled.": [
+				"Uruchamianie serwera deweloperskiego anulowane."
+			],
+			"Copy debug.json": [
+				"Kopiuj debug.json"
+			],
+			"Open the site’s folder, and put this in <code>.zed/debug.json</code>:": [
+				"Otwórz katalog witryny i umieść to w <code>.zed/debug.json</code>:"
+			],
+			"Run <b>zed: extensions</b> from the command palette, and install <b>PHP</b>. Its Xdebug adapter is what Zed debugs PHP with.": [
+				"Uruchom opcję <b>zed: extensions</b> z palety poleceń i zainstaluj <b>PHP</b>. Adapter Xdebug służy programowi Zed do debugowania kodu PHP."
+			],
+			"In <b>Run and Debug</b>, start “Listen for Xdebug”, set a breakpoint, and load the site.": [
+				"W <b>Uruchom i debuguj</b> uruchom opcję „Listen for Xdebug”, ustaw punkt przerwania i wczytaj witrynę."
+			],
+			"Copy launch.json": [
+				"Kopiuj launch.json"
+			],
+			"Open the site’s folder, and put this in <code>.vscode/launch.json</code>:": [
+				"Otwórz katalog witryny i umieść to w <code>.vscode/launch.json</code>:"
+			],
+			"Install the <b>PHP Debug</b> extension by Xdebug.": [
+				"Zainstaluj rozszerzenie <b>PHP Debug</b> od Xdebug."
+			],
+			"Every site’s server sends Xdebug to port %d, so only one running site has Xdebug at a time: the first one started with it.": [
+				"Serwer każdej witryny wysyła dane z Xdebug na port %d, więc w danym momencie tylko jedna uruchomiona witryna korzysta z Xdebug: ta, która została uruchomiona jako pierwsza."
+			],
+			"Couldn’t copy to clipboard.": [
+				"Nie można skopiować do schowka."
+			],
+			"Copied to clipboard": [
+				"Skopiowano do schowka"
+			],
+			"If the site starts on another port, PhpStorm asks which server it is; update the Host above.": [
+				"Jeśli witryna uruchamia się na innym porcie, PhpStorm zapyta, o jaki serwer chodzi; zaktualizuj pole „Host” powyżej."
+			],
+			"Set up %s": [
+				"Skonfiguruj %s"
+			],
+			"Turn on <b>Run → Start Listening for PHP Debug Connections</b>, set a breakpoint, and load the site.": [
+				"Włącz <b>Uruchom → Rozpocznij nasłuchiwanie połączeń debugowania PHP</b>, ustaw punkt przerwania i wczytaj witrynę."
+			],
+			"In <b>Settings → PHP → Servers</b>, add a server with Xdebug as its debugger, turn on “Use path mappings”, and enter:": [
+				"W <b>Ustawienia → PHP → Serwery</b> dodaj serwer z Xdebug jako swoim debuggerem, włącz „Użyj mapowań ścieżek” i wpisz:"
+			],
+			"In <b>Settings → PHP → Debug</b>, make sure Debug port includes %d, and turn off both “Force break at first line” options.": [
+				"W <b>Ustawienia → PHP → Debugowanie</b> upewnij się, że w polu „Port debugowania” jest wpisane %d, i wyłącz obie opcje „Wymuś przerwanie na pierwszej linii”."
+			],
+			"If Zed says no debug tasks were found, the PHP extension is not installed.": [
+				"Jeśli Zed wyświetli komunikat, że nie znaleziono żadnych zadań debugowania, to znaczy, że rozszerzenie PHP nie jest zainstalowane."
+			],
+			"Run <b>debugger: start</b> from the command palette, choose “Listen for Xdebug”, set a breakpoint, and load the site.": [
+				"Uruchom <b>debugger: start</b> z palety poleceń, wybierz opcję „Listen for Xdebug”, ustaw punkt przerwania i wczytaj witrynę."
+			],
+			"Set up Xdebug for your editor": [
+				"Skonfiguruj Xdebug dla swojego edytora"
+			],
+			"Stop on breakpoints in VS Code. Slows every request, so leave it off unless you are debugging. The site’s details show how to connect.": [
+				"Zatrzymuj się na punktach przerwania w VS Code. Spowalnia to każde żądanie, więc lepiej to wyłącz, chyba że właśnie debugujesz. W szczegółach strony znajdziesz instrukcję, jak się połączyć."
+			],
+			"Step debugging (Xdebug)": [
+				"Debugowanie krok po kroku (Xdebug)"
+			],
 			"Choose one of the editors the app found.": [],
-			"Open in %s": [],
-			"Ask each time": [],
-			"Until you choose another editor, “Open in” and the files under “Changed files” ask which to use.": [],
-			"%s is no longer installed": [],
-			"Code editor": [],
-			"Could not keep that editor.": [],
-			"Could not look for editors on this machine, so none can be chosen here.": [],
-			"e.g. 71210": [],
-			"e.g. 9000": [],
+			"Open in %s": [
+				"Otwórz w: %s"
+			],
+			"Ask each time": [
+				"Pytaj za każdym razem"
+			],
+			"Until you choose another editor, “Open in” and the files under “Changed files” ask which to use.": [
+				"Dopóki nie wybierzesz innego edytora, opcja „Otwórz w” oraz pliki w sekcji „Zmienione pliki” będą pytać, którego edytora użyć."
+			],
+			"%s is no longer installed": [
+				"%s nie jest już zainstalowany"
+			],
+			"Code editor": [
+				"Edytor kodu"
+			],
+			"Could not keep that editor.": [
+				"Nie można było zachować tego edytora."
+			],
+			"Could not look for editors on this machine, so none can be chosen here.": [
+				"Nie udało się znaleźć edytorów na tym komputerze, więc nie można tu nic wybrać."
+			],
+			"e.g. 71210": [
+				"np. 71210"
+			],
+			"e.g. 9000": [
+				"np. 9000"
+			],
 			"Your edits to %1$d file stay with ticket #%2$d and come back when you return to it.": [
 				"Zmiany w %1$d pliku są zapisane przy zgłoszeniu nr %2$d i pojawią się ponownie, gdy do niego wrócisz.",
 				"Zmiany w %1$d plikach są zapisane przy zgłoszeniu nr %2$d i pojawią się ponownie, gdy do niego wrócisz.",

@@ -9,6 +9,11 @@
 				"plural-forms": "nplurals=2; plural=n != 1;",
 				"lang": "en_CA"
 			},
+			"Sublime Text": [],
+			"Press the Debugger’s play button, choose “Listen for Xdebug”, then press play again. Set a breakpoint, and load the site.": [],
+			"Copy project file": [],
+			"Save this in the site’s folder as <code>xdebug.sublime-project</code>, and open it with <b>Project → Open Project</b>:": [],
+			"Sublime Text debugs PHP with the <b>Debugger</b> package and its PHP adapter, which needs Node.js. If you haven’t set them up, follow the <link>Debugger package’s setup guide</link>.": [],
 			"Set up Xdebug for %s": [],
 			"Link #%d": [],
 			"#%1$d is a pull request. It fixes %2$s. Link that issue instead, or use Check out a pull request to test it.": [],
