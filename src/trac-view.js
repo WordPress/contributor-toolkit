@@ -10,12 +10,19 @@
  * is a means, not the UI. The scraped list is parsed by the pure
  * trac-attachments.cjs module and shown natively in the app.
  *
+ * The ticket finder's lists (#745) ride the same window differently: they are
+ * a CSV download through the session, and the window opens only when Trac
+ * answers that download with its challenge, to earn the session its cookie.
+ *
  * Security: the window renders remote, untrusted content, so it gets no preload
  * (the page cannot reach the app), runs sandboxed with context isolation, and
- * is pinned to core.trac.wordpress.org. The only thing that crosses back is the
- * `#attachments` HTML, read by the main process via executeJavaScript. A
- * downloaded attachment is likewise untrusted and flows through the same apply
- * engine (#11), which defends against path traversal.
+ * is pinned to core.trac.wordpress.org. What crosses back is read by the main
+ * process and treated as untrusted: the `#attachments` and `#ticket` HTML,
+ * via executeJavaScript, each parsed by its own pure module; and the finder's
+ * query CSV, downloaded through the session and parsed in trac-query.cjs,
+ * where a body that is not a ticket CSV is refused. A downloaded attachment
+ * is likewise untrusted and flows through the same apply engine (#11), which
+ * defends against path traversal.
  */
 
 const { BrowserWindow, session } = require('electron');
@@ -23,12 +30,14 @@ const { __, sprintf } = require('@wordpress/i18n');
 const { LIGHT_BACKGROUND } = require('./theme.cjs');
 const { parseAttachments, secureTracUrl } = require('./trac-attachments.cjs');
 const { parseTicketInfo } = require('./trac-ticket-info.cjs');
+const { queryUrl, browseUrl, parseTicketCsv } = require('./trac-query.cjs');
 const { httpGet } = require('./github-prs');
 
 const TRAC_HOST = 'core.trac.wordpress.org';
 const TRAC_PARTITION = 'persist:trac';
 const USER_AGENT = 'WordPress-Contributor-Toolkit (+https://github.com/WordPress/contributor-toolkit)';
-// How long to wait for the ticket page to appear. The hashcash runs
+// How long to wait for the real Trac page (a ticket, or a query's results)
+// to appear. The hashcash runs
 // automatically in a few seconds; the extra headroom covers the escalated
 // "I am human" checkbox, which needs a human click.
 const READY_TIMEOUT_MS = 90000;
@@ -78,19 +87,20 @@ function pinToTrac(wc) {
 }
 
 /**
- * Opens the ticket, waits for the real page (showing the window only if the
- * challenge needs the user), scrapes the attachment list, and closes.
+ * Opens a Trac page in a hidden, pinned window and waits until the real page
+ * is there, showing the window only if the challenge needs the user. Shared by
+ * every read that has to pass Trac's proof-of-work: the challenge sets the
+ * session cookie on `persist:trac`, so a request made afterwards through that
+ * session gets the real answer.
  *
- * @param {number|string} ticketId
- * @param {Object}        [deps]
- * @param {number}        [deps.readyTimeoutMs]  Override for tests.
- * @param {string}        [deps.backgroundColor] The colour of the app's theme (#560), which main holds.
- * @param {boolean}       [deps.hidden]          A hidden e2e run (TOOLKIT_HIDE_WINDOWS): the window is never shown.
- * @return {Promise<{status: string, items: Array, error?: string}>}
+ * @param {string}   url           A Trac page; the caller has built it from a known shape.
+ * @param {string}   readySelector An element the real page has and the challenge page does not.
+ * @param {string}   title         The window's title, if it has to be shown.
+ * @param {Object}   [deps]        As openAndScrape's.
+ * @param {Function} [whenReady]   Reads the ready page; given the window, its result is returned.
+ * @return {Promise<Object>} `{status: 'ready'}` or whenReady's result once the page is there; otherwise `{status: 'challenge-timeout' | 'closed' | 'error', error?}`.
  */
-async function openAndScrape(ticketId, deps = {}) {
-	const id = String(ticketId).replace(/[^0-9]/g, '');
-	if (!id) return { status: 'error', items: [], error: 'No ticket number' };
+async function passChallenge(url, readySelector, title, deps = {}, whenReady = async () => ({ status: 'ready' })) {
 	const readyTimeoutMs = Number.isFinite(deps.readyTimeoutMs) ? Math.max(0, deps.readyTimeoutMs) : READY_TIMEOUT_MS;
 
 	const tracSession = session.fromPartition(TRAC_PARTITION);
@@ -98,7 +108,7 @@ async function openAndScrape(ticketId, deps = {}) {
 		width: 1000,
 		height: 800,
 		show: false,
-		title: `Trac #${id}`,
+		title,
 		// In the app's theme (#560), so the frame is not white where Trac's
 		// page does not paint; Trac's own page is Trac's.
 		backgroundColor: deps.backgroundColor || LIGHT_BACKGROUND,
@@ -126,25 +136,48 @@ async function openAndScrape(ticketId, deps = {}) {
 		// the deadline after this await left a stalled navigation spinning forever
 		// (#327).
 		const deadline = Date.now() + readyTimeoutMs;
-		const loaded = await resolvesBy(win.loadURL(ticketUrl(id)), deadline);
-		if (!loaded) return { status: 'challenge-timeout', items: [] };
+		const loaded = await resolvesBy(win.loadURL(url), deadline);
+		if (!loaded) return { status: 'challenge-timeout' };
 
-		// Poll until the real ticket page is present. The challenge page has no
-		// #ticket; when the hashcash (or the user) clears it, Trac reloads to
-		// the real page and #ticket appears.
+		// Poll until the real page is present. The challenge page lacks the
+		// ready element; when the hashcash (or the user) clears it, Trac
+		// reloads to the real page and the element appears.
+		const probe = `!!document.querySelector(${JSON.stringify(readySelector)})`;
 		let ready = false;
 		while (Date.now() < deadline) {
-			if (win.isDestroyed()) return { status: 'closed', items: [] };
-			const hasTicket = await win.webContents.executeJavaScript('!!document.querySelector("#ticket")').catch(() => false);
-			if (hasTicket) { ready = true; break; }
+			if (win.isDestroyed()) return { status: 'closed' };
+			const found = await win.webContents.executeJavaScript(probe).catch(() => false);
+			if (found) { ready = true; break; }
 			showOnce();
 			await new Promise((r) => setTimeout(r, POLL_MS));
 		}
 
-		if (!ready) {
-			return { status: 'challenge-timeout', items: [] };
-		}
+		if (!ready) return { status: 'challenge-timeout' };
+		return await whenReady(win);
+	} catch (e) {
+		return { status: 'error', error: String(e && e.message ? e.message : e) };
+	} finally {
+		if (!win.isDestroyed()) win.destroy();
+	}
+}
 
+/**
+ * Opens the ticket, waits for the real page (showing the window only if the
+ * challenge needs the user), scrapes the attachment list, and closes.
+ *
+ * @param {number|string} ticketId
+ * @param {Object}        [deps]
+ * @param {number}        [deps.readyTimeoutMs]  Override for tests.
+ * @param {string}        [deps.backgroundColor] The colour of the app's theme (#560), which main holds.
+ * @param {boolean}       [deps.hidden]          A hidden e2e run (TOOLKIT_HIDE_WINDOWS): the window is never shown.
+ * @return {Promise<{status: string, items: Array, error?: string}>}
+ */
+async function openAndScrape(ticketId, deps = {}) {
+	const id = String(ticketId).replace(/[^0-9]/g, '');
+	if (!id) return { status: 'error', items: [], error: 'No ticket number' };
+
+	// The challenge page has no #ticket; the real ticket page does.
+	const result = await passChallenge(ticketUrl(id), '#ticket', `Trac #${id}`, deps, async (win) => {
 		const html = await win.webContents
 			.executeJavaScript('(document.querySelector("#attachments") || {}).outerHTML || ""')
 			.catch(() => '');
@@ -164,10 +197,57 @@ async function openAndScrape(ticketId, deps = {}) {
 			.catch(() => '');
 		const ticket = parseTicketInfo(ticketHtml);
 		return { status: items.length ? 'ok' : 'no-attachments', items, ticket };
+	});
+	return { items: [], ...result };
+}
+
+// What tells Trac's query results page from its challenge page: the query
+// form, which the results page has whether or not the query found anything.
+const QUERY_READY_SELECTOR = 'form#query';
+
+/**
+ * Fetches one ticket finder tab (#745): Trac's CSV export of the tab's query,
+ * through the session that passed the proof-of-work. When Trac answers with
+ * its challenge instead, the challenge is passed once in the hidden window,
+ * on the same query's results page, and the CSV asked for once more.
+ *
+ * Never throws: every outcome is a status the finder can show.
+ *
+ * @param {string}   view                 One of TICKET_VIEWS.
+ * @param {Object}   [deps]               As openAndScrape's, plus test doubles.
+ * @param {Function} [deps.httpGet]       The request, for tests.
+ * @param {Function} [deps.passChallenge] The challenge window, for tests.
+ * @return {Promise<{status: 'ok'|'challenge-timeout'|'closed'|'error', tickets: Array, error?: string}>}
+ */
+async function fetchTicketList(view, deps = {}) {
+	const url = queryUrl(view);
+	if (!url) return { status: 'error', tickets: [], error: __('Unknown ticket list.') };
+	const get = deps.httpGet || httpGet;
+	const challenge = deps.passChallenge || passChallenge;
+
+	// Null when Trac sent anything but the ticket CSV: its challenge page,
+	// or a status that is not 200.
+	const readCsv = async () => {
+		const res = await get(url, { Accept: 'text/csv' }, { partition: TRAC_PARTITION, useSessionCookies: true });
+		return res.status === 200 ? parseTicketCsv(res.body) : null;
+	};
+
+	try {
+		const first = await readCsv();
+		if (first) return { status: 'ok', tickets: first };
+
+		const passed = await challenge(browseUrl(view), QUERY_READY_SELECTOR, 'Trac', deps);
+		if (passed.status !== 'ready') return { tickets: [], ...passed };
+
+		// Once only: a second refusal after a passed challenge is not one
+		// another window would fix, and looping would keep opening windows.
+		const second = await readCsv();
+		if (second) return { status: 'ok', tickets: second };
+		return { status: 'error', tickets: [], error: __('Trac did not send the ticket list. Try again in a moment.') };
 	} catch (e) {
-		return { status: 'error', items: [], error: String(e && e.message ? e.message : e) };
-	} finally {
-		if (!win.isDestroyed()) win.destroy();
+		// httpGet rejects only when the request itself failed: offline, or a
+		// timeout. No window would help with that.
+		return { status: 'error', tickets: [], error: String(e && e.message ? e.message : e) };
 	}
 }
 
@@ -198,4 +278,4 @@ async function fetchAttachment(url) {
 	return { ok: true, text: res.body };
 }
 
-module.exports = { openAndScrape, fetchAttachment, ticketUrl };
+module.exports = { openAndScrape, fetchAttachment, fetchTicketList, ticketUrl };
