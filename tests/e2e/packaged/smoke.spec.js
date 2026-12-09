@@ -218,7 +218,10 @@ test( 'the packaged app boots and paints its first window', async () => {
 	await expect( ui.renderedApp( firstWindow ) ).not.toHaveCount( 0 );
 	// The footer is there whether this machine has sites or none, and it is the
 	// app's own, not something the static HTML or the provider would paint.
-	await expect( ui.giveFeedbackButton( firstWindow ) ).toBeVisible();
+	// Found by its element and not by a role: a machine with no sites opens the
+	// create-site dialog on launch (#730), and an open dialog hides everything
+	// behind it from the roles, though it is still painted.
+	await expect( firstWindow.locator( '.app-footer' ) ).toBeVisible();
 } );
 
 test( 'the preload bridge exposes every expected key', async () => {
