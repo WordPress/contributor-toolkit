@@ -65,6 +65,19 @@ test('Help exposes both log entries plus DevTools', () => {
 	assert.ok(items.some((i) => i.role === 'toggleDevTools'));
 });
 
+// Windows and Linux have no app menu, so without this the version is shown
+// nowhere in the app (#809). macOS keeps About in the app menu only.
+test('About is the last Help item on Windows and Linux, and only in the app menu on macOS', () => {
+	for (const platform of ['win32', 'linux']) {
+		const items = helpItems(buildMenuTemplate({ platform, appName: 'Toolkit' }));
+		const last = items.at(-1);
+		assert.equal(last.role, 'about', platform);
+		assert.equal(last.label, 'About Toolkit', platform);
+		assert.equal(items.at(-2).type, 'separator', platform);
+	}
+	assert.ok(!helpItems(buildMenuTemplate({ platform: 'darwin' })).some((i) => i.role === 'about'));
+});
+
 test('Help entries invoke the handlers they were given', () => {
 	let opened = 0;
 	let revealed = 0;
