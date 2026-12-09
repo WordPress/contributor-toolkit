@@ -1,5 +1,5 @@
 {
-	"translation-revision-date": "2026-11-14 00:25:20+0000",
+	"translation-revision-date": "2026-11-23 18:48:34+0000",
 	"generator": "GlotPress/4.1.0",
 	"domain": "messages",
 	"locale_data": {
@@ -9,6 +9,21 @@
 				"plural-forms": "nplurals=2; plural=n != 1;",
 				"lang": "de"
 			},
+			"Sublime Text": [
+				"Sublime Text"
+			],
+			"Press the Debugger’s play button, choose “Listen for Xdebug”, then press play again. Set a breakpoint, and load the site.": [
+				"Klicke auf den Start-Button des Debuggers, wähle „Listen for Xdebug“ und klicke erneut darauf. Setze einen Haltepunkt und lade die Website."
+			],
+			"Copy project file": [
+				"Projektdatei kopieren"
+			],
+			"Save this in the site’s folder as <code>xdebug.sublime-project</code>, and open it with <b>Project → Open Project</b>:": [
+				"Speichere dies im Ordner der Website als <code>xdebug.sublime-project</code> und öffne die Datei über <b>Project → Open Project</b>:"
+			],
+			"Sublime Text debugs PHP with the <b>Debugger</b> package and its PHP adapter, which needs Node.js. If you haven’t set them up, follow the <link>Debugger package’s setup guide</link>.": [
+				"Sublime Text nutzt für die Fehlerdiagnose von PHP das Paket <b>Debugger</b> und dessen PHP-Adapter, der Node.js benötigt. Wenn du beides noch nicht eingerichtet hast, folge der <link>Einrichtungsanleitung für das Debugger-Paket</link>."
+			],
 			"Set up Xdebug for %s": [
 				"Xdebug für %s einrichten"
 			],
