@@ -33,6 +33,8 @@ Versions are `X.Y.Z` for a stable release and `X.Y.Z-beta.N` for a beta. Tags ad
    ```
 
    If any line ends in `rtl`, stop. Add that locale to `RTL_LANGUAGES` in `scripts/download-translations.cjs` in its own pull request, then run `npm run i18n:download` again on the release branch once it lands.
+
+   Shipping the locale anyway is the release manager's decision, and 2.1.0 shipped `bcc` that way. Say so under **Risks and limitations** in the bump pull request, and list the locale under **Known issues** in the release notes.
 5. Run `npm run lint` and `npm test`.
 6. Open the pull request, titled `Bump version to X.Y.Z`, and paste the coverage table into its description, or the script's message if it printed no table. [#533](https://github.com/WordPress/contributor-toolkit/pull/533) is a good model. Outside `src/languages/`, the diff must be the three version lines, plus any change to `build.electronLanguages` in `package.json`, and nothing else:
 
@@ -42,11 +44,23 @@ Versions are `X.Y.Z` for a stable release and `X.Y.Z-beta.N` for a beta. Tags ad
 
    `npm run i18n:download` rewrites `build.electronLanguages` whenever the Chromium locales the catalogs need change, and prints the resulting list as `Chromium locales kept`. Name the locales it added or removed in the pull request description.
 
+   Check that every translation keeps the placeholders and tags of its source string. 2.1.0 shipped two that did not: `es-cr` dropped the GitHub sign-in address and `cs` dropped a `%2$s`. This prints one line per such string, and nothing when there are none:
+
+   ```bash
+   node -e 'const fs=require("fs");const re=/%(\d+\$)?[sd]|\{[a-zA-Z_]+\}|<\/?[a-zA-Z][^>]*>/g;for(const f of fs.readdirSync("src/languages").filter(f=>f.endsWith(".json"))){const m=JSON.parse(fs.readFileSync("src/languages/"+f)).locale_data.messages;for(const[k,v]of Object.entries(m)){if(!k)continue;const s=k.split("\u0004").pop(),a=(s.match(re)||[]).sort().join(" ");for(const t of v)if(t&&(t.match(re)||[]).sort().join(" ")!==a)console.log(f,JSON.stringify(s).slice(0,80))}}'
+   ```
+
+   Do not edit a catalog in `src/languages/`: the next download overwrites it. Either get the string fixed on [translate.wordpress.org](https://translate.wordpress.org/projects/meta/contributor-toolkit/), which usually needs that locale's translation editor to approve it, then run `npm run i18n:download` again before the artifacts are built and update the coverage table in the pull request, or ship it and list it under **Known issues** in the release notes.
+
 ## 2. Check the signed artifacts
 
 Buildkite builds signed Windows, macOS and Linux artifacts for the pull request's branch. Before merging, open the build for the pull request's **current head commit** (`gh pr view <number> --json headRefOid --jq .headRefOid`), download the five files into one directory, and check them. Buildkite reports nothing back to the pull request (`.buildkite/pipeline.yml` asks for a commit status per platform, but none reached the 2.0.0 bump pull request), so the commit can only be read on the build's page in Buildkite: compare it with `headRefOid` there, by eye.
 
-- The files are named `wordpress-contributor-toolkit-X.Y.Z-win-x64.exe`, `wordpress-contributor-toolkit-X.Y.Z-mac-arm64.dmg`, `wordpress-contributor-toolkit-X.Y.Z-linux-x86_64.AppImage`, `wordpress-contributor-toolkit-X.Y.Z-linux-amd64.deb` and `wordpress-contributor-toolkit-X.Y.Z-linux-x86_64.rpm`. The Windows file may download as `dist_wordpress-contributor-toolkit-X.Y.Z-win-x64.exe`, because the Windows build uploads it from `dist\`. Rename it to remove the `dist_` prefix, so its name matches the others.
+- The files are named `wordpress-contributor-toolkit-X.Y.Z-win-x64.exe`, `wordpress-contributor-toolkit-X.Y.Z-mac-arm64.dmg`, `wordpress-contributor-toolkit-X.Y.Z-linux-x86_64.AppImage`, `wordpress-contributor-toolkit-X.Y.Z-linux-amd64.deb` and `wordpress-contributor-toolkit-X.Y.Z-linux-x86_64.rpm`. The Windows file may download as `dist_wordpress-contributor-toolkit-X.Y.Z-win-x64.exe`, because the Windows build uploads it from `dist\`. Rename it to remove the `dist_` prefix, so its name matches the others. Before the other checks, list the five by their exact names, since in 2.1.0 the AppImage was missing from the first download. A glob such as `X.Y.Z-*` would also match that version's beta files. `ls` fails with `No such file or directory` for any that is missing:
+
+  ```bash
+  cd "<dir>" && ls wordpress-contributor-toolkit-X.Y.Z-win-x64.exe wordpress-contributor-toolkit-X.Y.Z-mac-arm64.dmg wordpress-contributor-toolkit-X.Y.Z-linux-x86_64.AppImage wordpress-contributor-toolkit-X.Y.Z-linux-amd64.deb wordpress-contributor-toolkit-X.Y.Z-linux-x86_64.rpm
+  ```
 - The macOS app is signed with Automattic's Developer ID, notarized, and has its ticket stapled.
 - The Windows installer carries an Authenticode signature from Automattic Inc.
 - The app's `app.asar` root holds exactly `node_modules`, `package.json` and `src`, with npm 11 under `node_modules/npm` and no `.codesigning` directory.
@@ -73,17 +87,31 @@ diskutil eject "$mnt" && rmdir "$mnt"
 
 Read the npm version with `extractFile` as above, in memory. `npx asar extract-file` writes the file into the current directory, which from the repository root replaces its own `package.json`.
 
-Verify the Windows signature on Windows, in PowerShell: `Get-AuthenticodeSignature "<dir>\wordpress-contributor-toolkit-X.Y.Z-win-x64.exe"` prints `Status` `Valid` and a signer naming Automattic Inc. This is the check that counts, because it confirms the signature matches the file. On a Mac, `openssl` can show who signed the installer before that check, but it does not verify the signature:
+Verify the Windows signature on Windows, in PowerShell: `Get-AuthenticodeSignature "<dir>\wordpress-contributor-toolkit-X.Y.Z-win-x64.exe"` prints `Status` `Valid` and a signer naming Automattic Inc. This, or `osslsigncode` below, is the check that counts, because it confirms the signature matches the file. On a Mac, `openssl` can show who signed the installer before that check, but it does not verify the signature:
 
 ```bash
 node -e 'const fs=require("fs");const b=fs.readFileSync(process.argv[1]);const o=b.readUInt32LE(0x3c)+24;const d=o+(b.readUInt16LE(o)===0x20b?112:96)+32;const at=b.readUInt32LE(d),n=b.readUInt32LE(d+4);if(!n)throw new Error("not signed");process.stdout.write(b.subarray(at+8,at+n))' "<dir>/wordpress-contributor-toolkit-X.Y.Z-win-x64.exe" | openssl pkcs7 -inform DER -print_certs -noout | grep subject
 ```
 
-It prints a `subject` line naming `O=Automattic Inc.`, and fails with `not signed` when the installer has no signature. A tampered installer that kept the certificate prints the same, so this does not replace the Windows check.
+It prints a `subject` line naming `O=Automattic Inc.`, and fails with `not signed` when the installer has no signature. A tampered installer that kept the certificate prints the same, so this does not replace either signature check.
+
+Without a Windows machine, `osslsigncode` verifies the signature on a Mac. It checks that the signature matches the file, that the signing and timestamp certificates chain to Microsoft Identity Verification Root Certificate Authority 2020 and to no other root, and that none of them is revoked. The commands fetch that root from Microsoft's PKI site and trust only it:
+
+```bash
+brew install osslsigncode
+ca="$(mktemp -d)"
+curl -fsSL -o "$ca/root.crt" "https://www.microsoft.com/pkiops/certs/Microsoft%20Identity%20Verification%20Root%20Certificate%20Authority%202020.crt"
+openssl x509 -inform DER -in "$ca/root.crt" -out "$ca/root.pem"
+openssl x509 -in "$ca/root.pem" -noout -fingerprint -sha256
+osslsigncode verify -in "<dir>/wordpress-contributor-toolkit-X.Y.Z-win-x64.exe" -CAfile "$ca/root.pem" -TSA-CAfile "$ca/root.pem"
+rm -r "$ca"
+```
+
+The fingerprint reads `53:67:F2:0C:7A:DE:0E:2B:CA:79:09:15:05:6D:08:6B:72:0C:33:C1:FA:2A:26:61:AC:F7:87:E3:29:2E:12:70`; stop if it does not. `osslsigncode` prints the same value for `Current message digest` and `Calculated message digest`, a signer `Subject` naming `O=Automattic Inc.`, `ok` for `Signature verification`, `Signature CRL verification`, `Timestamp Server Signature verification` and `Timestamp Server Signature CRL verification`, and ends with `Succeeded`. It does not apply Windows' own trust store or code-signing policy, so say in the pull request whether `Get-AuthenticodeSignature` or `osslsigncode` ran.
 
 ## 3. Merge
 
-List every check in section 2 that has not run, such as the Windows signature check when no Windows machine was at hand. Merge with a check outstanding only as a decision, and name the check in the pull request.
+List every check in section 2 that has not run, such as the Windows signature check when neither a Windows machine nor `osslsigncode` was at hand. Merge with a check outstanding only as a decision, and name the check in the pull request.
 
 Check that the head you checked already contains trunk. The second command prints `up to date`; if it prints nothing, update the branch with trunk, wait for the new head's build, and download and check the artifacts again from it:
 
@@ -110,7 +138,7 @@ Check that it matches the build: after `git fetch origin trunk`, `git diff --sta
 
 ## 4. Publish the GitHub release
 
-Write the notes first. They open with what changed for a contributor, grouped by theme, with the pull request number on each line, and end with a **Downloads** section naming the file for each platform. The [v1.2.0 notes](https://github.com/WordPress/contributor-toolkit/releases/tag/v1.2.0) are a good model for a stable release, and the previous beta's notes for a beta.
+Write the notes first. They open with what changed for a contributor, grouped by theme, with the pull request number on each line, and end with a **Downloads** section naming the file for each platform. Anything shipped with a known problem, such as a locale from section 1, goes in a **Known issues** section after the changes and before **Development** and **Downloads**. The [v1.2.0 notes](https://github.com/WordPress/contributor-toolkit/releases/tag/v1.2.0) are a good model for a stable release, and the previous beta's notes for a beta.
 
 The guide's screenshots use `/screenshots/…` paths, which resolve only on the docs site, and a beta does not deploy the docs. To show a screenshot in a beta's notes, embed it from `docs/public/screenshots/` with a raw URL pinned to a commit on trunk that has it, such as the bump commit:
 
