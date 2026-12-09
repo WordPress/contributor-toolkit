@@ -3041,6 +3041,9 @@ app.whenReady().then(async () => {
 	await applyStoredTheme();
 	// Before the menu and the window: both build their labels from `__()`.
 	applyLocale(await localeReply(), { setLocaleData, addFilter });
+	// What the About item shows. Linux shows nothing it is not given, and
+	// Windows and Linux reach it only from Help (#809).
+	app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion() });
 	Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({
 		onOpenLog: () => shell.openPath(getLogFilePath()),
 		onShowLogsFolder: () => shell.showItemInFolder(getLogFilePath()),
