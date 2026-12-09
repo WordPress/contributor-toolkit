@@ -451,8 +451,22 @@ test( 'a header short of room keeps the site\'s name, and every action in it by 
 		await expect( ui.reviewChangesButton( page ) ).toBeVisible();
 		await expect( hideDetailsButton( page ) ).toBeVisible();
 		await expect( ui.siteMenuButton( page ) ).toBeVisible();
+		// INVARIANT — at the first width each process keeps its name on
+		// screen, so the two buttons are not two icons that look alike (#776);
+		// at the smallest, the icons alone are left.
+		const build = ui.processToggle( page, 'Start build' );
+		const names = [ [ server, 'Server' ], [ build, 'Build' ] ];
+		for ( const [ toggle, name ] of names ) {
+			const word = toggle.locator( '.header-narrow-only' );
+			if ( width ) {
+				await expect( word ).toBeVisible();
+				await expect( word ).toHaveText( name );
+			} else {
+				await expect( word ).toBeHidden();
+			}
+		}
 		// INVARIANT — none of it has been pushed out of the window.
-		for ( const control of [ ui.reviewChangesButton( page ), ui.siteMenuButton( page ), server ] ) {
+		for ( const control of [ ui.reviewChangesButton( page ), ui.siteMenuButton( page ), server, build ] ) {
 			await expect( control ).toBeInViewport( { ratio: 1 } );
 		}
 	}

@@ -6,7 +6,7 @@
 // processes and must never disagree about them.
 'use strict';
 
-const { __, sprintf } = require('@wordpress/i18n');
+const { __, _x, sprintf } = require('@wordpress/i18n');
 const { adminUrl, adminerUrl } = require('./site-urls.cjs');
 const { formatElapsed } = require('./dev-server-command.cjs');
 
@@ -20,6 +20,8 @@ const { formatElapsed } = require('./dev-server-command.cjs');
  * button shows; `toggle` is what pressing does in the words the header's
  * button shows (#741), and `name` the one word it shows in their place when
  * the header is short of room, which says which process the button is for.
+ * The toggle contains the name, so that a person who says the word on screen
+ * to voice control reaches the button (WCAG 2.5.3).
  *
  * While the server starts, the button cancels the start (#723). With Xdebug
  * a start can be paused on a breakpoint in the editor, and the time limit
@@ -48,7 +50,7 @@ const { formatElapsed } = require('./dev-server-command.cjs');
  */
 function serverProcess({ active = false, starting = false, isUpdating = false, building = false, failure = '' } = {}) {
 	if (starting) {
-		return { status: 'busy', label: __('Server starting…'), action: __('Cancel the development server start'), short: __('Cancel'), toggle: __('Cancel start'), name: __('Server'), pending: false, disabled: isUpdating, detail: '' };
+		return { status: 'busy', label: __('Server starting…'), action: __('Cancel the development server start'), short: __('Cancel'), toggle: __('Cancel server start'), name: __('Server'), pending: false, disabled: isUpdating, detail: '' };
 	}
 	if (active) {
 		return { status: 'online', label: __('Server running'), action: __('Stop development server'), short: __('Stop'), toggle: __('Stop server'), name: __('Server'), pending: false, disabled: isUpdating, detail: '' };
@@ -97,8 +99,8 @@ function serverProcess({ active = false, starting = false, isUpdating = false, b
 function watchProcess({ state = 'idle', compiling = false, exitCode = null, exitOf = 'watch', isUpdating = false, updateWaitingOnWatch = false, building = false, sourceDir = '' } = {}) {
 	const running = state === 'watching' || state === 'building';
 	const press = running
-		? { action: __('Stop build watch'), short: __('Stop'), toggle: __('Stop build'), name: __('Build') }
-		: { action: __('Start build watch'), short: __('Start'), toggle: __('Start build'), name: __('Build') };
+		? { action: __('Stop build watch'), short: __('Stop'), toggle: __('Stop build'), name: _x('Build', 'the build watch, a noun') }
+		: { action: __('Start build watch'), short: __('Start'), toggle: __('Start build'), name: _x('Build', 'the build watch, a noun') };
 	const disabled = (isUpdating && !updateWaitingOnWatch) || (building && !running);
 	// translators: %s: a folder of the checkout, such as src/.
 	const watching = sourceDir ? sprintf(__('Edits in %s are compiled as they are saved.'), sourceDir) : '';

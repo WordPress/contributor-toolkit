@@ -172,7 +172,7 @@ test( 'the dev server\'s button starts one server and offers to cancel it while 
 	// cancel the start, by a name that is not Stop's (#723): a press is never
 	// a second start (#488). Cancelling is the next journey's.
 	await expect( starting ).toBeEnabled();
-	await expect( ui.processToggle( page, 'Cancel start' ) ).toBeEnabled();
+	await expect( ui.processToggle( page, 'Cancel server start' ) ).toBeEnabled();
 	expect( ( await server.asked() ).starts ).toEqual( [ site.dir ] );
 
 	// INVARIANT — once the server has an address the site is opened in the

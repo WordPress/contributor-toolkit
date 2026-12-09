@@ -18,7 +18,7 @@ test('a running server offers to stop', () => {
 // running server's Stop takes a starting one for it.
 test('a server that is starting offers to cancel the start, and says what it is doing', () => {
 	const starting = serverProcess({ active: true, starting: true });
-	assert.deepEqual(starting, { status: 'busy', label: 'Server starting…', action: 'Cancel the development server start', short: 'Cancel', toggle: 'Cancel start', name: 'Server', pending: false, disabled: false, detail: '' });
+	assert.deepEqual(starting, { status: 'busy', label: 'Server starting…', action: 'Cancel the development server start', short: 'Cancel', toggle: 'Cancel server start', name: 'Server', pending: false, disabled: false, detail: '' });
 	// Starting is what is said even when "active" has not caught up.
 	assert.deepEqual(serverProcess({ active: false, starting: true }), starting);
 	// An update of trunk holds this too.
@@ -195,7 +195,7 @@ test('the section of a stopped server shows nothing, which is drawn as offline',
 
 test('the header\'s tooltip says what the process is doing and what a press does', () => {
 	assert.equal(processTip(serverProcess({ active: true })), 'Server running\nStop server');
-	assert.equal(processTip(serverProcess({ starting: true })), 'Server starting…\nCancel start');
+	assert.equal(processTip(serverProcess({ starting: true })), 'Server starting…\nCancel server start');
 	assert.equal(processTip(watchProcess({ state: 'watching', compiling: true })), 'Build compiling\nStop build');
 	assert.equal(processTip(watchProcess({ state: 'paused' })), 'Build paused\nStart build');
 });

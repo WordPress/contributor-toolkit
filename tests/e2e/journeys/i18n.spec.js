@@ -295,7 +295,7 @@ test( 'the open site\'s two processes are fully translatable, in the header and 
 	await expect( details.getByText( /^\[.*\(\d+s\)~+\]$/ ) ).toBeVisible();
 	await expect( details.getByText( said( 'Edits in %s are compiled as they are saved.', 'src/' ), { exact: true } ) ).toBeVisible();
 	expect( await inDetails() ).toEqual( [] );
-	await expect( toggle( 'Cancel start' ) ).toBeVisible();
+	await expect( toggle( 'Cancel server start' ) ).toBeVisible();
 	await expect( state( 'Server starting…' ) ).toBeVisible();
 
 	// Running, with the watch watching: the links, the credentials and the
