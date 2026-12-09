@@ -51,7 +51,7 @@ Name a branch `[type]/[change]`, the convention in [Gutenberg's Git workflow](ht
 - `remove/` removes an existing feature.
 - `fix/` fixes an existing issue.
 
-For example, `fix/736-pr-number-in-issue-field` or `add/sidebar-context-menu`. A release branch is the one exception: `release/X.Y.Z`, as [RELEASING.md](RELEASING.md) says.
+For example, `fix/736-pr-number-in-issue-field` or `add/sidebar-context-menu`. Release branches are the one exception: `release/X.Y` for a version's line branch and `release/X.Y.Z` for each release cut from it, as [RELEASING.md](RELEASING.md) says. A change brought to a line branch is named like any other, with the line's version last, such as `fix/736-pr-number-in-issue-field-2.2`.
 
 Do not push a branch under any other name. A name made up of a username and an issue title cut off part-way, which some worktree tools generate, is renamed to this shape before the first push.
 

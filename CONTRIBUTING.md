@@ -63,7 +63,7 @@ An issue that groups other issues gets the `tracking-issue` label, and the issue
 
 ## Branch names
 
-Branches follow [Gutenberg's convention](https://github.com/WordPress/gutenberg/blob/trunk/docs/contributors/code/git-workflow.md#branch-naming), `[type]/[change]`: `add/`, `try/`, `update/`, `remove/` or `fix/`, then a short description, with the issue number first when there is one. For example, `fix/736-pr-number-in-issue-field`. Release branches are `release/X.Y.Z`. [AGENTS.md](AGENTS.md#branch-names-follow-gutenbergs-convention) has the full rule.
+Branches follow [Gutenberg's convention](https://github.com/WordPress/gutenberg/blob/trunk/docs/contributors/code/git-workflow.md#branch-naming), `[type]/[change]`: `add/`, `try/`, `update/`, `remove/` or `fix/`, then a short description, with the issue number first when there is one. For example, `fix/736-pr-number-in-issue-field`. Release branches are `release/X.Y` for a version's line and `release/X.Y.Z` for each release cut from it. [AGENTS.md](AGENTS.md#branch-names-follow-gutenbergs-convention) has the full rule.
 
 ## Before you open a pull request
 
