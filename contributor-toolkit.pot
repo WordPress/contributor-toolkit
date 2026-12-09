@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: WordPress Contributor Toolkit\n"
 "Report-Msgid-Bugs-To: "
 "https://github.com/WordPress/contributor-toolkit/issues\n"
-"POT-Creation-Date: 2026-12-08T20:51:34+00:00\n"
+"POT-Creation-Date: 2026-12-09T21:10:47+00:00\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -3178,10 +3178,10 @@ msgstr ""
 msgid "Ticket #%s is ready to link."
 msgstr ""
 
-#: src/renderer/deep-link-notice.cjs:93
+#: src/renderer/deep-link-notice.cjs:96
 msgid ""
-"There is no site to work on it in yet. Create one from the sidebar and the "
-"app will offer this ticket when it is ready."
+"There is no site to work on it in yet. Create one and the app will offer "
+"this ticket when it is ready."
 msgstr ""
 
 #: src/renderer/dev-server-command.cjs:161
