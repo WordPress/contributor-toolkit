@@ -361,7 +361,7 @@ test( 'the details stay in view while the cards scroll for as long as they fit t
 	// INVARIANT — a site still in its setup has no server or build watch to
 	// offer, in the header or in its details: the checklist is what starts
 	// them the first time.
-	await expect( ui.processMenuButton( page, 'Server stopped' ) ).toHaveCount( 0 );
+	await expect( ui.processState( page, 'Server stopped' ) ).toHaveCount( 0 );
 	await expect( ui.reviewChangesButton( page ) ).toHaveCount( 0 );
 	await expect( details( page, 'in-setup' ).getByRole( 'heading', { name: 'Server', exact: true } ) ).toHaveCount( 0 );
 
@@ -439,20 +439,34 @@ test( 'a header short of room keeps the site\'s name, and every action in it by 
 		await resizeTo( width );
 		await expect.poll( () => page.evaluate( () => window.innerWidth ) ).toBeLessThanOrEqual( Math.max( width, 800 ) );
 
-		// INVARIANT — the site's name is still there. With two menus and a
-		// button beside it (#557) it was the name that gave way, to nothing.
+		// INVARIANT — the site's name is still there. With three buttons
+		// beside it (#557) it was the name that gave way, to nothing.
 		await expect( ui.siteHeading( page, 'a-site-with-a-name-longer-than-most' ) ).toBeVisible();
 		// INVARIANT — and everything in the header is still there under the
 		// name it has with room: what gives way is clipped for the eye, and
 		// nothing is taken from a screen reader or from a journey.
-		const server = ui.processMenuButton( page, 'Server stopped' );
+		const server = ui.processToggle( page, 'Start server' );
 		await expect( server ).toBeVisible();
-		await expect( ui.processMenuButton( page, 'Build stopped' ) ).toBeVisible();
+		await expect( ui.processToggle( page, 'Start build' ) ).toBeVisible();
 		await expect( ui.reviewChangesButton( page ) ).toBeVisible();
 		await expect( hideDetailsButton( page ) ).toBeVisible();
 		await expect( ui.siteMenuButton( page ) ).toBeVisible();
+		// INVARIANT — at the first width each process keeps its name on
+		// screen, so the two buttons are not two icons that look alike (#776);
+		// at the smallest, the icons alone are left.
+		const build = ui.processToggle( page, 'Start build' );
+		const names = [ [ server, 'Server' ], [ build, 'Build' ] ];
+		for ( const [ toggle, name ] of names ) {
+			const word = toggle.locator( '.header-narrow-only' );
+			if ( width ) {
+				await expect( word ).toBeVisible();
+				await expect( word ).toHaveText( name );
+			} else {
+				await expect( word ).toBeHidden();
+			}
+		}
 		// INVARIANT — none of it has been pushed out of the window.
-		for ( const control of [ ui.reviewChangesButton( page ), ui.siteMenuButton( page ), server ] ) {
+		for ( const control of [ ui.reviewChangesButton( page ), ui.siteMenuButton( page ), server, build ] ) {
 			await expect( control ).toBeInViewport( { ratio: 1 } );
 		}
 	}
