@@ -195,6 +195,14 @@ test( 'the card links a ticket, says what Trac and GitHub say of it, and sends e
 	expect( ( await outside.asked() ).opened[ 4 ] ).toBe( ATTACHMENT_URL );
 	// INVARIANT — and each of the four can be read before it is applied.
 	await expect( ui.readPatchButton( card ) ).toHaveCount( 4 );
+
+	// INVARIANT — under the ticket, a pointer to the browser extension that
+	// shows the rest of what Trac knows about it (#746), opened in the
+	// browser like every other way out.
+	await expect( card.getByText( /^Reading the ticket on Trac\? WP Trac Triager, a Chrome extension,/ ) ).toBeVisible();
+	await button( 'Get WP Trac Triager' ).click();
+	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 6 );
+	expect( ( await outside.asked() ).opened[ 5 ] ).toBe( 'https://chromewebstore.google.com/detail/wp-trac-triager/fhlhkchpljijkhhmichmfdhedangngol' );
 } );
 
 test( 'a list that could not be read says why and keeps what it had, and an empty one says it is empty', async ( { session } ) => {
