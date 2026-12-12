@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createLatestRead } from '../latest-read.cjs';
 
 // What the main process says about a site (#554): whether it is installed and
 // built, which ticket it is working on, what is applied to it, how old its
@@ -21,6 +22,20 @@ import { useCallback, useEffect, useState } from 'react';
 // the effect that calls it on mount depends on that: `metaPatchRef` is a ref
 // for the same reason, so that a parent handing down a new callback does not
 // read the status again.
+//
+// Two reads can overlap, the window coming back into focus while a build's
+// end reads too, and the older one can answer last (#720). Only the read
+// started last is applied: an older one stores nothing, sends nothing to
+// `metaPatchRef` and leaves `statusLoading` set, which the latest read clears
+// when it answers. The older call then resolves with what the latest one
+// returns, once that one has answered, and never with its own read. So a
+// caller that awaits `loadStatus` continues after the newest status is
+// stored, and the setup chain, the one caller that reads the return value,
+// decides from the newest read; a null there would have read as a failed read
+// and kept the chain from starting. Null still means the read that counted
+// failed, which for an older call includes the latest one failing after its
+// own read answered. The counting, and the choice of which read is applied,
+// are in latest-read.cjs.
 //
 // Not everything here comes from that one answer. Five setters are handed
 // out, and what they set can be newer than the rest until the next read:
@@ -58,10 +73,14 @@ export function useSiteStatus({ sitePath, metaPatchRef }) {
   const [appliedPatch, setAppliedPatch] = useState(null);
   const [pullRequest, setPullRequest] = useState(null);
 
-  const loadStatus = useCallback(async ()=>{
-    try {
+  const statusReadsRef = useRef(createLatestRead());
+  const loadStatus = useCallback(()=>statusReadsRef.current.run({
+    read: ()=>{
       setStatusLoading(true);
-      const s = await window.api.getSiteStatus(sitePath);
+      return window.api.getSiteStatus(sitePath);
+    },
+    // Called for the latest read only, as `settle` is (#720).
+    apply: (s)=>{
       setHasNodeModules(Boolean(s?.hasNodeModules));
       setInstallFailed(Boolean(s?.installFailed));
       setBuildFailed(Boolean(s?.buildFailed));
@@ -82,14 +101,12 @@ export function useSiteStatus({ sitePath, metaPatchRef }) {
         if (s?.trunkDate) patch.trunkDate = s.trunkDate;
         metaPatchRef.current(sitePath, patch);
       }
-      // Returned as well as stored: the setup chain (#246) re-probes when the
-      // clone finishes and has to decide from that read, not from state React
-      // has not committed yet.
-      return s;
-    } catch {}
-    finally { setStatusLoading(false); }
-    return null;
-  }, [sitePath, metaPatchRef]);
+    },
+    settle: ()=>setStatusLoading(false)
+    // The run resolves with the status as well as storing it: the setup chain
+    // (#246) re-probes when the clone finishes and has to decide from that
+    // read, not from state React has not committed yet.
+  }), [sitePath, metaPatchRef]);
   useEffect(()=>{ loadStatus(); }, [loadStatus]);
 
   return {
