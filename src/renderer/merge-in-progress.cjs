@@ -13,6 +13,7 @@
 'use strict';
 
 const { __, _n, sprintf } = require('@wordpress/i18n');
+const { listOf } = require('./list-of.cjs');
 
 // translators: %s: the Git command that ends the operation, such as git commit. Leave "git add" as it is: it is a command.
 const resolveThenRun = (command) => sprintf(__('resolve the files, then git add them and run %s'), command);
@@ -87,13 +88,7 @@ function listPaths(paths) {
 			rest
 		);
 	}
-	if (shown.length <= 1) return shown.join('');
-	return sprintf(
-		// translators: 1: paths, separated by commas. 2: the last path.
-		__('%1$s and %2$s'),
-		shown.slice(0, -1).join(', '),
-		shown[shown.length - 1]
-	);
+	return listOf(shown);
 }
 
 /**

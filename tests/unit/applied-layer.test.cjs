@@ -6,7 +6,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { attributeConflicts, describeAppliedLayer, layerExitFailure, listOf } = require('../../src/renderer/applied-layer.cjs');
+const { attributeConflicts, describeAppliedLayer, layerExitFailure } = require('../../src/renderer/applied-layer.cjs');
 const { describeApplyFailure } = require('../../src/renderer/apply-conflict.cjs');
 
 const FOO = 'src/wp-login.php';
@@ -96,13 +96,6 @@ test('describeApplyFailure: already-present layer changes are not claimed as tru
 	assert.match(notice.headline, /already in your checkout/);
 	assert.doesNotMatch(notice.headline, /already in trunk/);
 	assert.equal(notice.prButton, 'Open the pull request');
-});
-
-test('listOf: reads as a sentence rather than a join (#306)', () => {
-	assert.strictEqual(listOf([]), '');
-	assert.strictEqual(listOf(['a']), 'a');
-	assert.strictEqual(listOf(['a', 'b']), 'a and b');
-	assert.strictEqual(listOf(['a', 'b', 'c']), 'a, b and c');
 });
 
 // --- the banner's faces ---------------------------------------------------
@@ -246,6 +239,5 @@ test('describeAppliedLayer and its exits are said in the locale, the name inside
 	const { sentences } = attributeConflicts({ conflicts: [FOO, BAR], appliedPatch: layer({ files: [FOO] }) });
 	assert.strictEqual(sentences[0], pseudo('You have your own edits to %s. Save a patch of your work first if you want a copy.', BAR));
 	assert.strictEqual(sentences[1], pseudo('%1$s includes changes from %2$s, which you applied. The file may also contain your own edits.', FOO, 'PR #123'));
-	assert.strictEqual(listOf([FOO, BAR]), pseudo('%1$s and %2$s', FOO, BAR));
 	assert.strictEqual(layerExitFailure({ patchSaveError: 'EACCES' }).message, pseudo('The copy could not be saved: %s', 'EACCES'));
 });
