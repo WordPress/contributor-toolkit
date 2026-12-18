@@ -8077,6 +8077,30 @@ test('a ticket with no window open opens one, and reaches its page only once tha
 	assert.deepEqual(main.windows[0].sent, [{ channel: 'deep-link:ticket', payload: { ticket: 62281 } }]);
 });
 
+test('a frame loading inside the page does not stop a ticket reaching it, and a new page holds one until it subscribes', async () => {
+	// The page forgets who is listening only when the window gets a new page.
+	// An HTML mail is shown in a frame, and its load used to count: every
+	// link after it was held for a subscription that never came again.
+	const main = loadMain({ stubs: silentLogging() });
+	await main.emitAppEvent('open-url', { preventDefault: spy() }, 'wpct://ticket/62281');
+	const [win] = main.windows;
+	await main.invoke('deep-link:ready');
+	const tickets = () => win.sent.filter(({ channel }) => channel === 'deep-link:ticket').map(({ payload }) => payload.ticket);
+	assert.deepEqual(tickets(), [62281]);
+
+	for (const listener of win.webContentsListeners.get('did-start-loading') || []) listener({});
+	for (const listener of win.webContentsListeners.get('did-start-navigation') || []) listener({ url: 'about:srcdoc', isMainFrame: false, isSameDocument: false });
+	await main.emitAppEvent('open-url', { preventDefault: spy() }, 'wpct://ticket/62282');
+	assert.deepEqual(tickets(), [62281, 62282], 'the page is still there, and is sent the ticket at once');
+
+	// The window's own frame going to another document is a new page.
+	win.emitNavigation('did-start-navigation', win.url);
+	await main.emitAppEvent('open-url', { preventDefault: spy() }, 'wpct://ticket/62283');
+	assert.deepEqual(tickets(), [62281, 62282], 'held for the page that follows');
+	await main.invoke('deep-link:ready');
+	assert.deepEqual(tickets(), [62281, 62282, 62283]);
+});
+
 test('the main window is sized from the primary screen\'s work area, with a minimum (#555)', async () => {
 	// The arithmetic is window-size.cjs's, with its own suite. This is that
 	// `createWindow` asks the screen and gives the window what comes back: the

@@ -353,7 +353,7 @@ test( 'a tool links a ticket, builds, checks out a pull request once the person 
  * ticket and edited there while the dialog was open had Discard take that
  * ticket's edits. The unit suite gives the row a state that says "asking";
  * what only a launch shows is that the real dialogs, the update's and the
- * confirmation over it, are what set it.
+ * confirmation over it, and the panel about edits on trunk, are what set it.
  *
  * Git is real, as in the journey above, with the same three stubs.
  */
@@ -378,10 +378,21 @@ test( 'a tool cannot switch a site\'s ticket while the window is asking what to 
 		return { status: result.status, ...JSON.parse( result.stdout ) };
 	};
 
-	// A ticket with an edit that is nowhere but in the files.
-	const first = json( 'ticket', 'link', '60001' );
-	expect( first ).toMatchObject( { status: 0, ok: true, ticket: 60001 } );
+	// INVARIANT — the question about edits on trunk holds a tool as the
+	// dialogs below do: a link to another ticket would retarget the panel
+	// the person is reading, so it is refused, and nothing moves.
 	write( site.dir, LOGIN, EDIT );
+	expect( json( 'ticket', 'link', '60001' ) ).toMatchObject( { status: 1, ok: false, code: 'dirty-trunk' } );
+	expect( json( 'ticket', 'link', '60002' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( json( 'run', 'build' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( currentBranch( site.dir ) ).toBe( 'trunk' );
+	// INVARIANT — the one way through is the answer the refusal names: the
+	// same ticket, with --carry. The edit comes along, and is nowhere but in
+	// the files.
+	const first = json( 'ticket', 'link', '60001', '--carry' );
+	expect( first ).toMatchObject( { status: 0, ok: true, ticket: 60001 } );
+	expect( currentBranch( site.dir ) ).toBe( first.branch );
+	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
 
 	// INVARIANT — an update over that edit is not made: the window asks, and
 	// the tool is told it is asking.

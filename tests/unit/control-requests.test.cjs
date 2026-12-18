@@ -14,6 +14,7 @@ const {
 	SETTLED,
 	MAX_OUTPUT,
 	rowActivity,
+	refusalCodeOnScreen,
 	createControlRegistry,
 	createOutcomeWaiters,
 	serverStartPlan,
@@ -56,7 +57,7 @@ const status = (changes = {}) => ({ tracTicket: null, pullRequest: null, applied
 
 // A row as index.jsx wires one. `presses` are recorded and can be given a
 // result; `render` is what a render does, handing the new state over.
-function mountedRow({ initial = row(), results = {}, statuses = [status()] } = {}) {
+function mountedRow({ initial = row(), results = {}, statuses = [status()], askingElsewhere = () => false } = {}) {
 	const pressed = [];
 	const waiters = createOutcomeWaiters();
 	const state = { snapshot: initial };
@@ -73,7 +74,7 @@ function mountedRow({ initial = row(), results = {}, statuses = [status()] } = {
 	for (const name of ['toggleDevServer', 'showSite', 'runTerminalCommand', 'linkRef', 'unlinkTicket', 'previewPullRequest', 'previewAttachment', 'loadTracAttachments', 'loadTicketPatches', 'applyPreview', 'leavePullRequest', 'startTrunkUpdate']) presses[name] = press(name);
 	return {
 		pressed,
-		perform: (action, params = {}) => performSiteControl(action, params, { latest: () => ({ snapshot: state.snapshot, presses }), waiters, deps: { pickLatest } }),
+		perform: (action, params = {}) => performSiteControl(action, params, { latest: () => ({ snapshot: state.snapshot, presses }), waiters, deps: { pickLatest, askingElsewhere } }),
 		render(next) {
 			state.snapshot = next;
 			waiters.settle(next);
@@ -322,6 +323,54 @@ test('a site whose page is asking a question starts nothing a tool asks for', as
 	}
 });
 
+test('the question about edits on trunk holds a tool too, except a link to the ticket it is about', async () => {
+	// The panel is not a dialog, and what it would do when answered was
+	// decided for the ticket it names.
+	const asked = () => mountedRow({ initial: row({ ticket: { blocked: { files: 2, ref: '62281' } } }), statuses: [status({ pullRequest: { number: 1 } })], results: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'ticket/62281', rebuilding: false }) } });
+	for (const [action, params] of [['site.ticket.link', { ref: '70000' }], ['site.pr.checkout', { number: 9000 }], ['site.pr.leave', {}], ['site.trunk.update', {}], ['site.script.run', { script: 'build' }]]) {
+		const site = asked();
+		const reply = await site.perform(action, params);
+		assert.equal(reply.code, 'busy', action);
+		assert.match(reply.error, /asking a question/, action);
+		assert.deepEqual(site.pressed, [], action);
+	}
+	// The answer `--carry` gives, and the same link asked again, go through.
+	const carried = asked();
+	assert.equal((await carried.perform('site.ticket.link', { ref: '62281', carry: true })).ok, true);
+	assert.deepEqual(carried.pressed, [{ name: 'linkRef', args: ['62281', { carryTrunkWork: true }] }]);
+});
+
+test('a pull request is not previewed while another site has a dialog up, which coming on screen would hide', async () => {
+	const site = mountedRow({ askingElsewhere: () => true });
+	const reply = await site.perform('site.pr.checkout', { number: 9000 });
+	assert.equal(reply.code, 'busy');
+	assert.match(reply.error, /another site/);
+	assert.deepEqual(site.pressed, []);
+
+	// The registry is what knows: each row says whether it is asking.
+	const registry = createControlRegistry();
+	assert.equal(registry.askingElsewhere('/sites/b'), false);
+	const leave = registry.register('/sites/a', async () => ({ ok: true, result: {} }));
+	registry.noteAsking('/sites/a', true);
+	assert.equal(registry.askingElsewhere('/sites/b'), true);
+	assert.equal(registry.askingElsewhere('/sites/a'), false, 'a site\'s own dialog is its row\'s to refuse for');
+	registry.noteAsking('/sites/a', false);
+	assert.equal(registry.askingElsewhere('/sites/b'), false);
+	// A row that goes away with its dialog up takes the question with it.
+	registry.noteAsking('/sites/a', true);
+	leave();
+	assert.equal(registry.askingElsewhere('/sites/b'), false);
+});
+
+test('main\'s code counts only while the sentence it came with is the one on screen', () => {
+	const refused = { code: 'legacy-site', message: 'This site was created by an earlier version of the app.' };
+	assert.equal(refusalCodeOnScreen(refused, refused.message), 'legacy-site');
+	assert.equal(refusalCodeOnScreen(refused, ''), null, 'the error was cleared');
+	assert.equal(refusalCodeOnScreen(refused, 'Could not read that patch.'), null, 'another error replaced it');
+	assert.equal(refusalCodeOnScreen(null, 'Could not read that patch.'), null);
+	assert.equal(refusalCodeOnScreen({ code: null, message: 'x' }, 'x'), null);
+});
+
 test('unlinking a site with nothing linked presses nothing', async () => {
 	const none = mountedRow();
 	assert.deepEqual(await none.perform('site.ticket.unlink'), { ok: true, result: { ticket: null, branch: null, rebuilt: false } });
@@ -336,15 +385,28 @@ test('unlinking a site with nothing linked presses nothing', async () => {
 
 const PR_PREVIEW = { kind: 'pr', number: 9000, label: 'PR #9000' };
 
-// Whether a reply has come yet, without waiting for one.
-const hasAnswered = async (reply) => {
-	await turn();
-	return Promise.race([reply.then(() => true), Promise.resolve(false)]);
+// Whether a reply has come yet, without waiting for one: a function that says,
+// each time it is asked, after the awaits inside the action have had a turn.
+const watch = (reply) => {
+	let came = false;
+	reply.then(() => { came = true; });
+	return async () => {
+		await turn();
+		return came;
+	};
 };
+
+test('a reply that has come is seen to have come', async () => {
+	// The check the tests below lean on, so that it cannot pass by never
+	// seeing an answer.
+	assert.equal(await watch(Promise.resolve({ ok: true }))(), true);
+	assert.equal(await watch(new Promise(() => {}))(), false);
+});
 
 test('a pull request is previewed on the site\'s page, and checked out only when the person presses the preview\'s button', async () => {
 	const site = mountedRow({ statuses: [status(), status({ pullRequest: { number: 9000 } })] });
 	const reply = site.perform('site.pr.checkout', { number: 9000 });
+	const hasAnswered = watch(reply);
 	await turn();
 	// The site is brought on screen first: a preview is drawn nowhere else.
 	assert.deepEqual(site.pressed, ['showSite', { name: 'previewPullRequest', args: [9000] }]);
@@ -352,9 +414,9 @@ test('a pull request is previewed on the site\'s page, and checked out only when
 	site.render(row({ apply: { fetching: 9000 } }));
 	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
 	// The preview is up, and the request presses nothing more: it waits.
-	assert.equal(await hasAnswered(reply), false);
+	assert.equal(await hasAnswered(), false);
 	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
-	assert.equal(await hasAnswered(reply), false);
+	assert.equal(await hasAnswered(), false);
 	assert.equal(site.pressed.length, 2, 'the preview\'s button is the person\'s');
 
 	// The person pressed it: the checkout, its install and its build run.
@@ -575,6 +637,7 @@ test('the latest patch on a GitHub site is its newest pull request, read for thi
 		statuses: [status({ tracTicket: 70123 }), status({ tracTicket: 70123 }), status({ tracTicket: 70123, pullRequest: { number: 9000 } })]
 	});
 	const reply = site.perform('site.patch.apply-latest');
+	const hasAnswered = watch(reply);
 	await turn();
 	assert.deepEqual(site.pressed, ['loadTicketPatches']);
 	site.render(row({ patches: { isTrac: false, prsLoading: true } }));
@@ -584,7 +647,8 @@ test('the latest patch on a GitHub site is its newest pull request, read for thi
 	site.render(row({ apply: { fetching: 9000 } }));
 	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
 	// A pull request is confirmed in the window whichever command chose it.
-	assert.equal(await hasAnswered(reply), false);
+	assert.equal(await hasAnswered(), false);
+	assert.equal(site.pressed.includes('applyPreview'), false, 'the preview\'s button is the person\'s');
 	site.render(row({ busy: true }));
 	site.render(row());
 	assert.deepEqual(await reply, { ok: true, result: { pullRequest: 9000, checkedOut: true } });
