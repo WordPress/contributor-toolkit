@@ -37,13 +37,14 @@ function row(changes = {}) {
 		loading: false,
 		held: false,
 		busy: false,
+		asking: false,
 		canServe: true,
 		scripts: CORE_SCRIPTS,
 		server: { running: false, starting: false, url: '', failure: '' },
 		ticket: { blocked: null },
-		apply: { fetching: null, preview: null, error: '', conflict: '' },
+		apply: { fetching: null, preview: null, error: '', errorCode: null, conflict: '' },
 		patches: { isTrac: true, prs: [], prsStatus: 'ok', prRankComplete: true, prsLoading: false, attachments: [], attachmentsStatus: null, attachmentsLoading: false },
-		update: { state: 'idle', dirtyOpen: false, failed: false, summary: null }
+		update: { state: 'idle', dirtyOpen: false, failed: null, summary: null }
 	};
 	const next = { ...base, ...changes };
 	for (const key of ['server', 'ticket', 'apply', 'patches', 'update']) next[key] = { ...base[key], ...(changes[key] || {}) };
@@ -69,7 +70,7 @@ function mountedRow({ initial = row(), results = {}, statuses = [status()] } = {
 	const presses = {
 		readStatus: async () => (remaining.length > 1 ? remaining.shift() : remaining[0])
 	};
-	for (const name of ['toggleDevServer', 'runTerminalCommand', 'linkRef', 'unlinkTicket', 'previewPullRequest', 'previewAttachment', 'loadTracAttachments', 'loadTicketPatches', 'applyPreview', 'leavePullRequest', 'startTrunkUpdate']) presses[name] = press(name);
+	for (const name of ['toggleDevServer', 'showSite', 'runTerminalCommand', 'linkRef', 'unlinkTicket', 'previewPullRequest', 'previewAttachment', 'loadTracAttachments', 'loadTicketPatches', 'applyPreview', 'leavePullRequest', 'startTrunkUpdate']) presses[name] = press(name);
 	return {
 		pressed,
 		perform: (action, params = {}) => performSiteControl(action, params, { latest: () => ({ snapshot: state.snapshot, presses }), waiters, deps: { pickLatest } }),
@@ -335,20 +336,57 @@ test('unlinking a site with nothing linked presses nothing', async () => {
 
 const PR_PREVIEW = { kind: 'pr', number: 9000, label: 'PR #9000' };
 
-test('a pull request is previewed, then checked out by the preview\'s own button, and main says it is', async () => {
+// Whether a reply has come yet, without waiting for one.
+const hasAnswered = async (reply) => {
+	await turn();
+	return Promise.race([reply.then(() => true), Promise.resolve(false)]);
+};
+
+test('a pull request is previewed on the site\'s page, and checked out only when the person presses the preview\'s button', async () => {
 	const site = mountedRow({ statuses: [status(), status({ pullRequest: { number: 9000 } })] });
 	const reply = site.perform('site.pr.checkout', { number: 9000 });
 	await turn();
-	assert.deepEqual(site.pressed, [{ name: 'previewPullRequest', args: [9000] }]);
+	// The site is brought on screen first: a preview is drawn nowhere else.
+	assert.deepEqual(site.pressed, ['showSite', { name: 'previewPullRequest', args: [9000] }]);
 
 	site.render(row({ apply: { fetching: 9000 } }));
-	site.render(row({ apply: { preview: PR_PREVIEW } }));
-	await turn();
-	assert.deepEqual(site.pressed.slice(1), ['applyPreview']);
+	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
+	// The preview is up, and the request presses nothing more: it waits.
+	assert.equal(await hasAnswered(reply), false);
+	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
+	assert.equal(await hasAnswered(reply), false);
+	assert.equal(site.pressed.length, 2, 'the preview\'s button is the person\'s');
 
-	site.render(row({ busy: true, apply: { preview: PR_PREVIEW } }));
+	// The person pressed it: the checkout, its install and its build run.
+	site.render(row({ busy: true, asking: true, apply: { preview: PR_PREVIEW } }));
+	site.render(row({ busy: true }));
 	site.render(row());
 	assert.deepEqual(await reply, { ok: true, result: { pullRequest: 9000, checkedOut: true } });
+});
+
+test('a pull request whose preview the person closed is not checked out, and the tool is told it was declined', async () => {
+	const site = mountedRow();
+	const reply = site.perform('site.pr.checkout', { number: 9000 });
+	await turn();
+	site.render(row({ apply: { fetching: 9000 } }));
+	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
+	await turn();
+	// Closed: the preview is gone and nothing ever ran.
+	site.render(row());
+	const declined = await reply;
+	assert.equal(declined.code, 'declined');
+	assert.match(declined.error, /closed in the app’s window/);
+	assert.equal(site.pressed.length, 2);
+
+	// A preview of something else the person opened in its place is not a yes.
+	const swapped = mountedRow();
+	const other = swapped.perform('site.pr.checkout', { number: 9000 });
+	await turn();
+	swapped.render(row({ apply: { fetching: 9000 } }));
+	swapped.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
+	await turn();
+	swapped.render(row({ asking: true, apply: { preview: { kind: 'pr', number: 9001, label: 'PR #9001' } } }));
+	assert.equal((await other).code, 'declined');
 });
 
 test('a pull request that cannot be previewed, or is refused at checkout, is said in the page\'s words', async () => {
@@ -358,7 +396,7 @@ test('a pull request that cannot be previewed, or is refused at checkout, is sai
 	unfetched.render(row({ apply: { fetching: 9000 } }));
 	unfetched.render(row({ apply: { error: 'Pull request #9000 could not be fetched.' } }));
 	assert.deepEqual(await noPreview, { ok: false, code: 'preview-failed', error: 'Pull request #9000 could not be fetched.' });
-	assert.deepEqual(unfetched.pressed, [{ name: 'previewPullRequest', args: [9000] }], 'nothing is applied');
+	assert.deepEqual(unfetched.pressed, ['showSite', { name: 'previewPullRequest', args: [9000] }], 'nothing is applied');
 
 	const dirty = mountedRow();
 	const blocked = dirty.perform('site.pr.checkout', { number: 9000 });
@@ -382,6 +420,60 @@ test('a pull request that cannot be previewed, or is refused at checkout, is sai
 	silent.render(row({ busy: true }));
 	silent.render(row());
 	assert.equal((await nothing).code, 'apply-failed');
+});
+
+test('a refusal main gives for the site itself keeps main\'s code, and any other keeps the step\'s', async () => {
+	const LEGACY = 'This site was created by an earlier version of the app and cannot be changed by this one.';
+	const MERGING = 'A merge started outside the app is in progress.';
+
+	// At the preview.
+	const old = mountedRow();
+	const previewed = old.perform('site.pr.checkout', { number: 9000 });
+	await turn();
+	old.render(row({ apply: { fetching: 9000 } }));
+	old.render(row({ apply: { error: LEGACY, errorCode: 'legacy-site' } }));
+	assert.deepEqual(await previewed, { ok: false, code: 'legacy-site', error: LEGACY });
+
+	// At the checkout the person confirmed.
+	const merging = mountedRow();
+	const checkedOut = merging.perform('site.pr.checkout', { number: 9000 });
+	await turn();
+	merging.render(row({ apply: { fetching: 9000 } }));
+	merging.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
+	await turn();
+	merging.render(row({ busy: true, asking: true, apply: { preview: PR_PREVIEW } }));
+	merging.render(row({ apply: { error: MERGING, errorCode: 'merge-in-progress' } }));
+	assert.deepEqual(await checkedOut, { ok: false, code: 'merge-in-progress', error: MERGING });
+
+	// At a patch's apply.
+	const patched = mountedRow({ statuses: [status({ tracTicket: 62281 })] });
+	const applied = patched.perform('site.patch.apply-latest');
+	await turn();
+	patched.render(row({ patches: { attachmentsLoading: true } }));
+	patched.render(row({ patches: { attachmentsStatus: 'ok', attachments: [ATTACHMENT] } }));
+	await turn();
+	patched.render(row({ apply: { fetching: ATTACHMENT.url } }));
+	patched.render(row({ apply: { preview: { kind: 'patch', number: null, label: '62281.2.diff' } } }));
+	await turn();
+	patched.render(row({ busy: true }));
+	patched.render(row({ apply: { error: MERGING, errorCode: 'merge-in-progress' } }));
+	assert.deepEqual(await applied, { ok: false, code: 'merge-in-progress', error: MERGING });
+
+	// At an update, with main's sentence and not the one about the fetch.
+	const updating = mountedRow();
+	const updated = updating.perform('site.trunk.update');
+	await turn();
+	updating.render(row({ busy: true, update: { state: 'fetching' } }));
+	updating.render(row({ update: { failed: { code: 'legacy-site', error: LEGACY } } }));
+	assert.deepEqual(await updated, { ok: false, code: 'legacy-site', error: LEGACY });
+
+	// A code that is about the pull request stays the step's failure.
+	const edited = mountedRow();
+	const refused = edited.perform('site.pr.checkout', { number: 9000 });
+	await turn();
+	edited.render(row({ apply: { fetching: 9000 } }));
+	edited.render(row({ apply: { error: 'PR #9000 has moved on GitHub and your copy has edits on top.', errorCode: 'pr-has-edits' } }));
+	assert.equal((await refused).code, 'preview-failed');
 });
 
 test('a pull request already checked out, a bad number and a busy site press nothing', async () => {
@@ -488,10 +580,11 @@ test('the latest patch on a GitHub site is its newest pull request, read for thi
 	site.render(row({ patches: { isTrac: false, prsLoading: true } }));
 	site.render(row({ patches: { isTrac: false, prs: [pr], prsStatus: 'ok' } }));
 	await turn();
-	assert.deepEqual(site.pressed[1], { name: 'previewPullRequest', args: [9000] });
+	assert.deepEqual(site.pressed.slice(1), ['showSite', { name: 'previewPullRequest', args: [9000] }]);
 	site.render(row({ apply: { fetching: 9000 } }));
-	site.render(row({ apply: { preview: PR_PREVIEW } }));
-	await turn();
+	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
+	// A pull request is confirmed in the window whichever command chose it.
+	assert.equal(await hasAnswered(reply), false);
 	site.render(row({ busy: true }));
 	site.render(row());
 	assert.deepEqual(await reply, { ok: true, result: { pullRequest: 9000, checkedOut: true } });
@@ -538,8 +631,10 @@ test('an update that would reset edits, could not fetch, or did not build is not
 	const failed = offline.perform('site.trunk.update');
 	await turn();
 	offline.render(row({ busy: true, update: { state: 'fetching' } }));
-	offline.render(row({ update: { failed: true } }));
-	assert.equal((await failed).code, 'update-failed');
+	offline.render(row({ update: { failed: { code: null, error: '' } } }));
+	const unfetched = await failed;
+	assert.equal(unfetched.code, 'update-failed');
+	assert.match(unfetched.error, /could not get the latest trunk/);
 
 	const unbuilt = mountedRow({ statuses: [status({ updateIncomplete: true })] });
 	const half = unbuilt.perform('site.trunk.update');
@@ -626,14 +721,21 @@ test('a new site is ready when it is installed and built, and a setup that faile
 // --- what the review of this found ------------------------------------------
 
 test('what a row is in the middle of is read from the flags its page is drawn from', () => {
-	const idle = { statusLoading: false, isPending: false, isDeleting: false, isUpdating: false, setupChainState: 'idle', terminalRunning: false, isApplying: false, installing: false, building: false, ticketSaving: false };
-	assert.deepEqual(rowActivity(idle), { loading: false, held: false, busy: false });
-	assert.deepEqual(rowActivity({ ...idle, statusLoading: true }), { loading: true, held: false, busy: false });
-	for (const flag of ['isPending', 'isDeleting']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { loading: false, held: true, busy: false }, flag);
-	assert.deepEqual(rowActivity({ ...idle, setupChainState: 'installing' }), { loading: false, held: true, busy: false });
-	for (const flag of ['terminalRunning', 'isApplying', 'installing', 'building', 'ticketSaving']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { loading: false, held: false, busy: true }, flag);
+	const idle = { statusLoading: false, isPending: false, isDeleting: false, isUpdating: false, setupChainState: 'idle', terminalRunning: false, isApplying: false, installing: false, building: false, ticketSaving: false, discarding: false, dirtySaving: false, deletingBranch: null, confirmOpen: false, dirtyModalOpen: false, previewOpen: false };
+	const nothing = { loading: false, held: false, busy: false, asking: false };
+	assert.deepEqual(rowActivity(idle), nothing);
+	assert.deepEqual(rowActivity({ ...idle, statusLoading: true }), { ...nothing, loading: true });
+	for (const flag of ['isPending', 'isDeleting']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, held: true }, flag);
+	assert.deepEqual(rowActivity({ ...idle, setupChainState: 'installing' }), { ...nothing, held: true });
+	// A discard, the save before an update and a ticket's delete go on after
+	// the dialog that confirmed them has closed: each is work by its own flag.
+	for (const flag of ['terminalRunning', 'isApplying', 'installing', 'building', 'ticketSaving', 'discarding', 'dirtySaving']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, busy: true }, flag);
+	assert.deepEqual(rowActivity({ ...idle, deletingBranch: 'ticket/62281' }), { ...nothing, busy: true });
 	// An update holds the site and is work that ends: both.
-	assert.deepEqual(rowActivity({ ...idle, isUpdating: true }), { loading: false, held: true, busy: true });
+	assert.deepEqual(rowActivity({ ...idle, isUpdating: true }), { ...nothing, held: true, busy: true });
+	// Each dialog that waits for the person is a question: the confirm, the
+	// one an update opens over edits in the tree, and a preview.
+	for (const flag of ['confirmOpen', 'dirtyModalOpen', 'previewOpen']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, asking: true }, flag);
 });
 
 test('a request for a site whose row is still being mounted waits for it, and is refused only if none comes', async () => {
