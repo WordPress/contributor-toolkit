@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { __ } from '@wordpress/i18n';
 import { discardOutcome } from '../changes-note.cjs';
 import { rebaseRefusal } from '../ticket-trunk-notice.cjs';
+import { issueToCheck, issuesOnOffer, pullRequestRefusal } from '../github-issue.cjs';
 
 // The ticket or issue a site is working on (#109, #108, #554): linking one,
 // leaving it, switching between the ones that already have work here, moving
@@ -35,6 +36,10 @@ import { rebaseRefusal } from '../ticket-trunk-notice.cjs';
 export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote }) {
   const [ticketInput, setTicketInput] = useState('');
   const [ticketError, setTicketError] = useState('');
+  // The pull-request refusal that named the issues it fixes (#748). Whether
+  // its buttons still show is issuesOnOffer's call, against the error on
+  // screen, so nothing that clears or replaces the error has to clear this.
+  const [pullRequestOffer, setPullRequestOffer] = useState(null);
   const [ticketSaving, setTicketSaving] = useState(false);
   // The site's ticket branches (#108): what branches:list reported, so the
   // panel can offer the tickets that already have work here.
@@ -126,7 +131,7 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
       setPatchSavedTo('');
       if (metaPatchRef.current) metaPatchRef.current(sitePath, { tracTicket: res.ticket });
       // Both, and awaited: the branch list decides which rows show, and
-      // appliedPatch/updateIncomplete are per-branch (#108) — without the
+      // appliedPatch is per-branch (#108) — without the
       // status reload, switching tickets would keep showing the other
       // ticket's "patch applied · Revert" banner over this branch's tree.
       await Promise.all([loadBranches(), loadStatus()]);
@@ -140,8 +145,40 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
       setTicketSaving(false);
     }
   }, [sitePath, workItem, loadBranches, loadStatus, metaPatchRef, onClearSwitchNotices, reprobeAfterBranchChange, setTicketBehindTrunk, setTracTicket]);
-  const linkTicket = useCallback(() => saveTicket(ticketInput), [saveTicket, ticketInput]);
+  // A bare number on a GitHub site may be a pull request: both share one
+  // sequence, and linking one leaves the site on a branch no pull request
+  // cites, with nothing to say why (#736). The decision and its sentence live
+  // in github-issue.cjs; this holds the state and the call. The field and the
+  // issues a refusal offers both come through here, because a pull request's
+  // "Fixes #N" can name another pull request (#748).
+  const linkChecked = useCallback(async (ref) => {
+    const id = issueToCheck(workItem, ref);
+    if (id !== null) {
+      setTicketSaving(true);
+      setTicketError('');
+      let answer = null;
+      try {
+        answer = await window.api.isPullRequest(sitePath, id);
+      } catch {
+        // Only a broken channel throws here; main answers every GitHub failure
+        // itself and logs it. Either way, no answer means the link goes ahead.
+      } finally {
+        setTicketSaving(false);
+      }
+      const refusal = pullRequestRefusal(id, answer);
+      if (refusal) {
+        setTicketError(refusal.message);
+        setPullRequestOffer(refusal);
+        return;
+      }
+    }
+    return saveTicket(ref);
+  }, [saveTicket, workItem, sitePath]);
+  // Called from a button's onClick too, so the event it passes is ignored.
+  const linkTicket = useCallback(() => linkChecked(ticketInput), [linkChecked, ticketInput]);
+  const linkOfferedIssue = useCallback((issue) => linkChecked(String(issue)), [linkChecked]);
   const unlinkTicket = useCallback(() => saveTicket(''), [saveTicket]);
+  const offeredIssues = issuesOnOffer(pullRequestOffer, ticketError);
 
   // The notice's own button (#385): the ticket's work replayed onto the
   // current trunk in main. Same busy flag and progress line as a switch,
@@ -273,6 +310,8 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
     setTicketInput,
     ticketError,
     setTicketError,
+    offeredIssues,
+    linkOfferedIssue,
     ticketSaving,
     ticketBranches,
     deletingBranch,

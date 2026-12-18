@@ -30,12 +30,16 @@ function applyCardWords(patchFiles) {
 	if (!patchFiles) {
 		return {
 			...shared,
+			// translators: an example of what to type; the number stays as it is.
+			prExample: __('e.g. 71234'),
 			title: __('Check out a pull request'),
 			description: __('Test a pull request in this checkout. Your own changes are preserved.')
 		};
 	}
 	return {
 		...shared,
+		// translators: an example of what to type; the number stays as it is.
+		prExample: __('e.g. 9000'),
 		title: __('Apply a patch or PR'),
 		description: __('Test changes in this checkout. Your own changes are preserved.'),
 		prTab: __('Pull request'),
@@ -58,7 +62,7 @@ function applyCardWords(patchFiles) {
  * @param {Object} root0
  * @param {Object} [root0.preview] What the main process read: `{ kind, label, number, paths, unsupported, needsInstall }`.
  * @param {Object} [root0.pr]      What `describePrPreview` said, for a pull request; null for a patch file.
- * @return {{title: string, headline: string, action: string, closedNote: string, skipped: string, installNote: string}|null} Null with nothing to preview.
+ * @return {{title: string, headline: string, action: string, closedNote: string, skipped: string, installNote: string, trunkNote: string}|null} Null with nothing to preview.
  */
 function previewWords({ preview = null, pr = null } = {}) {
 	if (!preview) return null;
@@ -70,8 +74,10 @@ function previewWords({ preview = null, pr = null } = {}) {
 			headline: pr.headline,
 			action: pr.actionLabel,
 			closedNote: pr.closedNote || '',
+			setAsideNote: pr.setAsideNote || '',
 			skipped: '',
-			installNote: pr.installNote || ''
+			installNote: pr.installNote || '',
+			trunkNote: pr.trunkNote || ''
 		};
 	}
 	const unsupported = Array.isArray(preview.unsupported) ? preview.unsupported : [];
@@ -87,8 +93,10 @@ function previewWords({ preview = null, pr = null } = {}) {
 		headline: sprintf(_n('%1$s changes %2$d file.', '%1$s changes %2$d files.', paths.length), preview.label, paths.length),
 		action: __('Apply and rebuild'),
 		closedNote: '',
+		setAsideNote: '',
 		skipped,
-		installNote: preview.needsInstall ? __('It changes package-lock.json, so dependencies will be installed before the rebuild.') : ''
+		installNote: preview.needsInstall ? __('It changes package-lock.json, so dependencies will be installed before the rebuild.') : '',
+		trunkNote: ''
 	};
 }
 

@@ -90,7 +90,10 @@ function deepLinkNotice({ ticket = null, siteLabel = '', currentTicket = null, p
 			__('Ticket #%s is ready to link.'),
 			ticket
 		),
-		body: __('There is no site to work on it in yet. Create one from the sidebar and the app will offer this ticket when it is ready.'),
+		// Says what to do and not where: a window with no sites has no
+		// sidebar, and the way to create one is either the button in the
+		// middle of the window or a dialog that is already open (#800).
+		body: __('There is no site to work on it in yet. Create one and the app will offer this ticket when it is ready.'),
 		confirmLabel: null
 	};
 }

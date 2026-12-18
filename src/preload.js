@@ -88,7 +88,8 @@ contextBridge.exposeInMainWorld('api', {
 ,
 	// With a path, opens the folder in that application — one of the detected
 	// ones, which main checks. Without one, the file dialog answers instead.
-	openInEditor: (sitePath, editorPath = null) => ipcRenderer.invoke('editor:open', sitePath, editorPath)
+	// `relPath` is a file of the site to open with it (#669).
+	openInEditor: (sitePath, editorPath = null, relPath = null) => ipcRenderer.invoke('editor:open', sitePath, editorPath, relPath)
 ,
 	// Who the patch came from and where, app-wide (#166). An empty ref forgets
 	// the field it is passed to.
@@ -132,7 +133,7 @@ contextBridge.exposeInMainWorld('api', {
 		return () => ipcRenderer.removeListener('create-site:open', h);
 	}
 ,
-	showSiteInFileManager: (sitePath) => ipcRenderer.invoke('dir:show', sitePath)
+	showSiteInFileManager: (sitePath, relPath = null) => ipcRenderer.invoke('dir:show', sitePath, relPath)
 ,
 	markSiteInitialized: (sitePath) => ipcRenderer.invoke('sites:mark-initialized', sitePath)
 ,
@@ -142,6 +143,8 @@ contextBridge.exposeInMainWorld('api', {
 	setSiteLabel: (sitePath, label) => ipcRenderer.invoke('sites:set-label', sitePath, label)
 ,
 	setSiteTicket: (sitePath, ref, options) => ipcRenderer.invoke('sites:set-ticket', sitePath, ref, options)
+,
+	isPullRequest: (sitePath, id) => ipcRenderer.invoke('github:is-pull-request', sitePath, id)
 ,
 	// Ticket branches (#108): the tickets open in a site, and moving between them.
 	listBranches: (sitePath) => ipcRenderer.invoke('branches:list', sitePath)
@@ -268,7 +271,9 @@ contextBridge.exposeInMainWorld('api', {
 ,
 	discardChanges: (sitePath) => ipcRenderer.invoke('git:discard-changes', sitePath)
 ,
-	discardToBase: (sitePath) => ipcRenderer.invoke('git:discard-to-base', sitePath)
+	discardToBase: (sitePath, options) => ipcRenderer.invoke('git:discard-to-base', sitePath, options)
+,
+	revertFile: (sitePath, relPath) => ipcRenderer.invoke('git:revert-file', sitePath, relPath)
 ,
 	markUpdateComplete: (sitePath) => ipcRenderer.invoke('sites:mark-update-complete', sitePath)
 ,
@@ -279,6 +284,8 @@ contextBridge.exposeInMainWorld('api', {
 	listTicketPatches: (sitePath) => ipcRenderer.invoke('git:list-ticket-patches', sitePath)
 ,
 	listTracAttachments: (sitePath) => ipcRenderer.invoke('trac:list-attachments', sitePath)
+,
+	cachedTracAttachments: (sitePath) => ipcRenderer.invoke('trac:cached-attachments', sitePath)
 ,
 	fetchTracAttachment: (url) => ipcRenderer.invoke('trac:fetch-attachment', url)
 ,
@@ -344,7 +351,7 @@ contextBridge.exposeInMainWorld('api', {
 			if (payload.sitePath === sitePath && onLog) onLog(payload);
 		};
 		const urlHandler = (_e, payload) => {
-			if (payload.sitePath === sitePath && onUrl) onUrl(payload.url);
+			if (payload.sitePath === sitePath && onUrl) onUrl(payload.url, Boolean(payload.xdebug), payload.xdebugHeldBy || null);
 		};
 		const cleanup = () => {
 			ipcRenderer.removeListener('playground:log', logHandler);
@@ -364,8 +371,11 @@ contextBridge.exposeInMainWorld('api', {
 		// Invoke AFTER listeners are attached so early logs/URL are captured.
 		// A start that throws has no server, so no 'stopped' is coming to
 		// remove them: left on, they answer the site's next server too (#604).
+		// Nor does a start cancelled before its server was spawned (#723).
 		try {
-			return await ipcRenderer.invoke('playground:start', sitePath);
+			const res = await ipcRenderer.invoke('playground:start', sitePath);
+			if (res && res.cancelled) cleanup();
+			return res;
 		} catch (e) {
 			cleanup();
 			throw e;

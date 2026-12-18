@@ -26,11 +26,12 @@ import { toggleTray, trayAfterReveal, trayList } from './tray.cjs';
 import { formatElapsed, watchTabLabel } from './dev-server-command.cjs';
 import { watchBusyMessage, appliedBannerState } from './watch-activity.cjs';
 import { pathBasename } from './path-basename.cjs';
-import { serverReport, sitesListRows, siteToOpen, withServerReport } from './sites-list.cjs';
+import { serverReport, siteDisplayName, sitesListRows, siteToOpen, withServerReport } from './sites-list.cjs';
 import { deleteSiteQuestion } from './site-dialogs.cjs';
-import { serverProcess, watchProcess, serverSection } from './site-processes.cjs';
+import { serverProcess, watchProcess, buildHoldsStarts, serverSection } from './site-processes.cjs';
 import { applyLocale, textDirection } from './locale-setup.cjs';
 import { getProjectType } from '../project-type.cjs';
+import { xdebugEditors, xdebugSection, xdebugSetupEditor } from './xdebug.cjs';
 import { sanitizeSiteFolder, resolveTargetDir } from './site-folder.cjs';
 import { noticeForOpenResult } from './open-failure.cjs';
 import { describeAppliedLayer, attributeConflicts, layerExitFailure } from './applied-layer.cjs';
@@ -47,7 +48,7 @@ import { mergeInProgressNotice } from './merge-in-progress.cjs';
 import { describePrCheckout, describePrPreview, prSubmissionBlocked } from './pr-checkout.cjs';
 import { describeSwitchProgress } from '../switch-progress.cjs';
 import { hasDiffLines } from './diff-highlight.cjs';
-import { patchReviewContext, changesNoteParts, discardOutcome, applyFeedbackAfterDiscard, noteAfterDiscard, noteAfterProbe, discardBlocked, discardDisabledReason, discardQuestion } from './changes-note.cjs';
+import { patchReviewContext, changesNoteParts, discardLabel, discardOutcome, applyFeedbackAfterDiscard, noteAfterDiscard, noteAfterProbe, discardBlocked, discardDisabledReason, discardQuestion, discardYourChangesQuestion, ownEditCount, discardToast } from './changes-note.cjs';
 import { ticketActionDisabledReason, rebaseDisabledReason, dirtyTrunkQuestion, discardTrunkEditsQuestion } from './ticket-actions.cjs';
 import { initialConfirmations, confirmationReducer, deleteFailureMessage, setupFailureMessage, patchSavedMessage, copyButtonLabel, setupStatusLine, setupEndMessage } from './confirmations.cjs';
 import { ReasonedUiButton } from './components/reasoned-button.jsx';
@@ -74,8 +75,11 @@ import { AppFooter, LogsToggleNote, trayToggleId } from './components/app-footer
 import { BottomTray, SiteTrayActionsFill, SiteTrayFill } from './components/bottom-tray.jsx';
 import { LogsPanel } from './components/logs-panel.jsx';
 import { MailPanel, MailTrayActions } from './components/mail-panel.jsx';
-import { SiteHeaderActions, SiteHeaderActionsSlot } from './components/site-header-actions.jsx';
+import { OpenFileInMenu, SiteContextMenu, SiteHeaderActions, SiteHeaderActionsSlot } from './components/site-header-actions.jsx';
 import { SiteDetails } from './components/site-details.jsx';
+import { XdebugSetupDialog } from './components/xdebug-setup-dialog.jsx';
+import { changedFileGroups, fileOpenTarget, revertFileQuestion, revertOutcome, unsubmittedFromReply } from './affected-files.cjs';
+import { openInEditorPath } from './site-menu.cjs';
 import { ApplyCard, ApplyPreviewDialog, PrCheckoutNotice } from './components/apply-card.jsx';
 import { applyHeldReason, previewShown } from './apply-card.cjs';
 import { TicketCard } from './components/ticket-card.jsx';
@@ -178,6 +182,17 @@ function App({ settingsState }) {
   useEffect(() => { (async () => { try { setWebAvailable(Boolean(await window.api.playgroundWebAvailable())); } catch {} })(); }, []);
   // Whether the sites list is showing. Closed, it gives its width to the page.
   const [sitesListOpen, setSitesListOpen] = useState(true);
+  // A request belongs to the site that was pressed, not necessarily the one
+  // open on the page. The serial makes a second request remount the menu even
+  // when it is for the same site and position.
+  const [siteContextMenu, setSiteContextMenu] = useState(null);
+  const openSiteContextMenu = useCallback((sitePath, position, returnFocus) => {
+    setSiteContextMenu((current) => ({ sitePath, position, returnFocus, serial: (current?.serial || 0) + 1 }));
+  }, []);
+  const closeSiteContextMenu = useCallback(() => {
+    siteContextMenu?.returnFocus?.focus();
+    setSiteContextMenu(null);
+  }, [siteContextMenu]);
   // Whether the open site's details are showing. One answer for the window,
   // not one per site: it is how the contributor likes the page, and it should
   // not change as they move between sites.
@@ -486,6 +501,9 @@ function App({ settingsState }) {
   const onServerStatus = useCallback((sitePath, report) => {
     setServerReports((current) => withServerReport(current, sitePath, report));
   }, []);
+  // Another site by the name the list shows, for a site to say whose server
+  // has Xdebug (#723).
+  const siteNameFor = useCallback((sitePath) => siteDisplayName(sitePath, siteMeta?.[sitePath]?.label), [siteMeta]);
 
   const onDelete = useCallback(async (sitePath) => {
     if (deletingSitesRef.current.has(sitePath)) return;
@@ -662,6 +680,7 @@ function App({ settingsState }) {
               rows={sitesRows}
               selectedId={openRow ? openRow.id : null}
               onChangeSelection={handleChangeSelection}
+              onContextMenu={openSiteContextMenu}
               onCreateSite={chooseAndSetup}
               creating={createSubmitting}
             />
@@ -713,6 +732,8 @@ function App({ settingsState }) {
                         projectType={siteMeta?.[s]?.projectType}
                         settings={settings}
                         startingPhp={startingPhp}
+                        siteNameFor={siteNameFor}
+                        serverReports={serverReports}
                         resume={resumeFor(resume, s)}
                         onInitialized={onInitialized}
                         onSiteMetaPatch={onSiteMetaPatch}
@@ -731,10 +752,13 @@ function App({ settingsState }) {
                         deepLink={activeSite === s ? deepLink : null}
                         onDeepLinkDone={clearDeepLink}
                         isActive={activeSite === s}
+                        onActivate={() => setActiveSite(s)}
                         detailsOpen={detailsOpen}
                         onToggleDetails={toggleDetails}
                         tray={tray}
                         onShowTray={showTray}
+                        contextMenu={siteContextMenu?.sitePath === s ? siteContextMenu : null}
+                        onCloseContextMenu={closeSiteContextMenu}
                       />
                     </div>
                   ))}
@@ -770,7 +794,7 @@ function App({ settingsState }) {
   );
 }
 
-function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, settings = null, startingPhp = null, resume = null, onInitialized, onSiteMetaPatch, onServerStatus = null, onDelete, onRename, onCreateSite, editor, wporg, isPending = false, isDeleting = false, setupLogs = '', isActive = false, switchProgress = null, carriedWork = null, onClearSwitchNotices = null, deepLink = null, onDeepLinkDone = null, detailsOpen = true, onToggleDetails = null, tray = null, onShowTray = null }) {
+function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, settings = null, startingPhp = null, siteNameFor = pathBasename, serverReports = {}, resume = null, onInitialized, onSiteMetaPatch, onServerStatus = null, onDelete, onRename, onCreateSite, editor, wporg, isPending = false, isDeleting = false, setupLogs = '', isActive = false, onActivate = null, switchProgress = null, carriedWork = null, onClearSwitchNotices = null, deepLink = null, onDeepLinkDone = null, detailsOpen = true, onToggleDetails = null, tray = null, onShowTray = null, contextMenu = null, onCloseContextMenu = null }) {
   // The window's confirmation queue (#253): confirm(message) after an action
   // completes, so the outcome is announced rather than left silent or buried in
   // the terminal.
@@ -802,8 +826,13 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // The unsubmitted-changes note. Null until the first probe answers, so a
   // card never opens on a note that a clean tree then takes away.
   const [worktreeDirty, setWorktreeDirty] = useState(null);
+  // Which files the branch has changed, from the same probe, for "Changed
+  // files" (#669): `{ entries, editedSinceChange, renamedByChange }`, or null
+  // before an answer.
+  const [unsubmitted, setUnsubmitted] = useState(null);
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState(null);
+  const [revertError, setRevertError] = useState(null);
   // Opening a pull request (#167): the account, the sign-in, the form and the
   // attempt. Held here because all of it outlives the card that shows it.
   const prSubmission = usePullRequest({ sitePath, confirm });
@@ -817,7 +846,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // ticket, what is applied, the trunk's age, and the two states the app only
   // reads. `loadStatus` reads it all again, and is what every chain below
   // calls when it has changed what the answer would be.
-  const { hasNodeModules, installFailed, hasBuilt, setHasBuilt, skipInit, setSkipInit, statusLoading, tracTicket, setTracTicket, ticketBehindTrunk, setTicketBehindTrunk, legacy, mergeInProgress, trunkDate, updateIncomplete, appliedPatch, setAppliedPatch, pullRequest, loadStatus } = useSiteStatus({ sitePath, metaPatchRef });
+  const { hasNodeModules, installFailed, buildFailed, hasBuilt, setHasBuilt, skipInit, setSkipInit, statusLoading, tracTicket, setTracTicket, ticketBehindTrunk, setTicketBehindTrunk, legacy, mergeInProgress, trunkDate, updateIncomplete, appliedPatch, setAppliedPatch, pullRequest, loadStatus } = useSiteStatus({ sitePath, metaPatchRef });
   // Which target this site is a checkout of (#251): the site record's field,
   // carried by the placeholder from the moment the dialog closes, and Core
   // for any site made before the field existed. `build` is what the watcher
@@ -853,8 +882,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   const applyCardRef = useRef(null);
   const setupLogsRef = useRef('');
 
-  const siteName = pathBasename(sitePath);
-  const displayName = (label && label.trim()) || siteName;
+  const displayName = siteDisplayName(sitePath, label);
   // Whether the rename dialog is up. Everything else about it, the value being
   // typed, the refusal, the busy flag, is the dialog's own (#553).
   const [renameModalOpen, setRenameModalOpen] = useState(false);
@@ -940,16 +968,18 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // down — and a rejection here would leave the notice unset: the menu item
   // would appear to do nothing, which is the one outcome this feature is not
   // allowed to produce.
-  const openIn = useCallback(async (editorPath = null) => {
+  //
+  // `relPath` is a file of the site to open with it (#669).
+  const openIn = useCallback(async (editorPath = null, relPath = null) => {
     let result;
     try {
-      result = await window.api.openInEditor(sitePath, editorPath);
+      result = await window.api.openInEditor(sitePath, editorPath, relPath);
     } catch (err) {
       // eslint-disable-next-line no-console -- see the note on the console.error in hooks/use-detected-editors.jsx.
       console.error('Could not open the site directory:', err);
       result = { ok: false, reason: 'unavailable', error: String(err?.message ?? err) };
     }
-    const notice = noticeForOpenResult(result, { picked: editorPath === null });
+    const notice = noticeForOpenResult(result, { picked: editorPath === null, relPath });
     setEditorNotice(notice);
     // An application that was detected and then failed is one detection should be
     // asked about again, so the next menu does not offer it as if nothing had
@@ -960,10 +990,10 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // Through the same function as `openIn` above, deliberately: this used to
   // build its own sentence out of `error` alone, so a refusal — which carries a
   // `reason` and no `error` — came out as the words "unknown error" (#180).
-  const showInFileManager = useCallback(async () => {
+  const showInFileManager = useCallback(async (relPath = null) => {
     let result;
     try {
-      result = await window.api.showSiteInFileManager(sitePath);
+      result = await window.api.showSiteInFileManager(sitePath, relPath);
     } catch (err) {
       // eslint-disable-next-line no-console -- see the note on the console.error in hooks/use-detected-editors.jsx.
       console.error('Could not reveal the site folder:', err);
@@ -971,6 +1001,48 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     }
     setEditorNotice(noticeForOpenResult(result));
   }, [sitePath]);
+
+  // Detection runs as the site opens as well as when its menu does, so that
+  // the menu's rows are usually there before it is: "Open in <editor>" with
+  // an editor chosen in Settings, and the "Open in" flyout's applications,
+  // above "Other application…", without either changing under the pointer.
+  // It stats a dozen paths and spawns nothing.
+  useEffect(() => {
+    if (isActive) loadDetected();
+  }, [isActive, loadDetected]);
+
+  // A file under "Changed files" (#669): one click, into the editor chosen in
+  // Settings (#738), or the file manager when detection finds no editor.
+  // With editors found and none chosen, a menu beside the file asks which
+  // (`fileMenu`), rather than the app picking one for the contributor.
+  // Detection is asked here rather than
+  // read from `detectedEditors`, which holds nothing until the site's menu has
+  // been opened once; it stats a dozen paths and spawns nothing.
+  //
+  // `anchor` is the file's button, which the menu opens beside.
+  const [fileMenu, setFileMenu] = useState(null);
+  const openAffectedFile = useCallback(async (relPath, anchor) => {
+    let editors = [];
+    try {
+      editors = (await window.api.listEditors())?.detected || [];
+    } catch (err) {
+      // eslint-disable-next-line no-console -- see the note on the console.error in hooks/use-detected-editors.jsx.
+      console.error('Could not list the editors on this machine:', err);
+    }
+    // The site may have been left, or the file gone from the list, while
+    // detection answered; `fileOpenTarget` says what that changes.
+    const canAsk = siteRef.current.active && Boolean(anchor?.isConnected);
+    const target = fileOpenTarget({ editors, preferred: settings?.editor ?? null, canAsk });
+    if (target.kind === 'editor') await openIn(target.path, relPath);
+    else if (target.kind === 'choose') setFileMenu({ relPath, anchor, editors });
+    else if (target.kind === 'reveal') await showInFileManager(relPath);
+  }, [openIn, showInFileManager, settings?.editor]);
+  const runFileMenuAction = useCallback(async (item) => {
+    const relPath = fileMenu?.relPath ?? null;
+    setFileMenu(null);
+    const editorPath = openInEditorPath(item);
+    if (editorPath !== undefined) await openIn(editorPath, relPath);
+  }, [fileMenu, openIn]);
 
   // The note's probe. It asks the wide question — unsubmitted work measured
   // from the ticket's branch point, the same measurement the patch makes —
@@ -992,17 +1064,6 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // before it, so a stale "dirty" cannot resurrect the note over a tree that
   // was just reset.
   const dirtyProbeRef = useRef({ inFlight: false, generation: 0, again: false });
-  // The local answer a discard supplies (#239) — what survived the reset,
-  // decided by the module so the card has one rule for it and a test to hold
-  // it. The generation bump is what makes it outrank a probe that started
-  // before the discard did.
-  // Memoised with nothing to depend on: it touches a ref and a setter. The
-  // ticket hook lists it among a callback's dependencies, and a new function
-  // here on every render would give that callback a new identity each time.
-  const applyDiscardToNote = useCallback((outcome) => {
-    dirtyProbeRef.current.generation++;
-    setWorktreeDirty(noteAfterDiscard(outcome));
-  }, []);
   const refreshDirty = useCallback(async () => {
     const probe = dirtyProbeRef.current;
     // A walk already running answers for the tree as it was when it started.
@@ -1023,11 +1084,39 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           const res = await window.api.hasUnsubmittedWork(sitePath);
           if (probe.generation === generation) {
             setWorktreeDirty((current) => noteAfterProbe(current, res));
+            setUnsubmitted(unsubmittedFromReply(res));
           }
         } catch {}
       } while (probe.again);
     } finally { probe.inFlight = false; }
   }, [sitePath]);
+
+  // The file list under "Changed files" (#669) has no local answer to take
+  // from a discard: what a discard leaves is a list only a walk can give. So
+  // it is forgotten, and walked again, wherever the app itself changes the
+  // tree. A list kept until the next focus would go on naming files that are
+  // gone, or call a reverted patch's files the contributor's.
+  const forgetChangedFiles = useCallback(() => {
+    dirtyProbeRef.current.generation++;
+    setUnsubmitted(null);
+    refreshDirty();
+  }, [refreshDirty]);
+  // The local answer a discard supplies (#239) — what survived the reset,
+  // decided by the module so the card has one rule for it and a test to hold
+  // it. The generation bump in `forgetChangedFiles` is what makes it outrank a
+  // probe that started before the discard did; the walk it starts then answers
+  // for the list, and for the note with it.
+  // Memoised on `forgetChangedFiles` alone, which changes only with the site:
+  // the ticket hook lists it among a callback's dependencies, and a new
+  // function here on every render would give that callback a new identity
+  // each time.
+  // A revert's failure is about the list it was shown under (#669), and goes
+  // with it: here, and on a branch change below.
+  const applyDiscardToNote = useCallback((outcome) => {
+    setRevertError(null);
+    forgetChangedFiles();
+    setWorktreeDirty(noteAfterDiscard(outcome));
+  }, [forgetChangedFiles]);
 
   // A branch change invalidates the note outright rather than staling it: the
   // count is measured from the ticket's branch point (#239), so the previous
@@ -1037,10 +1126,10 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // discard link — so the note is cleared while the new walk runs, and the
   // generation bump keeps the outgoing branch's answer from landing on it.
   const reprobeAfterBranchChange = useCallback(() => {
-    dirtyProbeRef.current.generation++;
+    setRevertError(null);
     setWorktreeDirty(null);
-    refreshDirty();
-  }, [refreshDirty]);
+    forgetChangedFiles();
+  }, [forgetChangedFiles]);
 
   // Only the open card probes, and only while it is open: the probe walks the
   // whole checkout, which is too much to pay for every card on the shelf. The
@@ -1060,7 +1149,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // switching, moving onto trunk and deleting, with the question a switch
   // asks about trunk's loose edits. The three refs are how it and the apply
   // chain, called further down, reach each other.
-  const { ticketInput, setTicketInput, ticketError, setTicketError, ticketSaving, ticketBranches, deletingBranch, blockedByTrunkWork, setBlockedByTrunkWork, patchSavedNotice, patchSavedTo, setPatchSavedTo, saveTicket, linkTicket, unlinkTicket, rebaseTicket, discardTrunkWorkAndSwitch, saveTrunkWorkThenStartClean, deleteTicketWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef } = useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote });
+  const { ticketInput, setTicketInput, ticketError, setTicketError, offeredIssues, linkOfferedIssue, ticketSaving, ticketBranches, deletingBranch, blockedByTrunkWork, setBlockedByTrunkWork, patchSavedNotice, patchSavedTo, setPatchSavedTo, saveTicket, linkTicket, unlinkTicket, rebaseTicket, discardTrunkWorkAndSwitch, saveTrunkWorkThenStartClean, deleteTicketWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef } = useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote });
 
   // A ticket arrived from a link and this is the site in front of the
   // contributor (#464). The answer goes through `saveTicket` like any other
@@ -1171,7 +1260,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // The npm runs this view starts (#554): the install and the scripts, and the
   // flags the rest of the view reads about them. Called here because it needs
   // `loadStatus` above; the terminal and the build watch below run through it.
-  const { installing, building, buildFailed, buildInterrupted, buildInterruptedRef, markBuildInterrupted, currentRunIdRef, runInstall, runScript, killCurrent } = useSiteScripts({ sitePath, appendNpm, ensureStick, loadStatus, onInitialized, onRunFailed: revealTerminal });
+  const { installing, building, buildInterrupted, buildInterruptedRef, markBuildInterrupted, runInstall, runScript, killCurrent } = useSiteScripts({ sitePath, appendNpm, ensureStick, loadStatus, onInitialized, onRunFailed: revealTerminal });
 
   // The site's terminal (#554): the xterm instance, what is typed in it and
   // the commands it runs through the three runners above. The lock, the kill
@@ -1234,7 +1323,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // The build watch (#554): its state, its run and what can be done to it. It
   // is called here because it needs the script runner and the terminal's lock
   // above. What the chains below use of it is taken out by name.
-  const { watchState, watchExitCode, watchExitOf, watchCompiling, watchStateRef, watchWaitersRef, applyHandOffRef, handOffToWatch, startBuildWatch, pauseWatcher, resumeWatcher, toggleWatch } = useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, killCurrent, markBuildInterrupted, appendWatch, selectLogTab, refuseInTerminal, terminalStateRef, terminalKillRef, markTerminalRunning });
+  const { watchState, watchExitCode, watchExitOf, watchOwnsBuild, watchCompiling, watchStateRef, watchWaitersRef, applyHandOffRef, handOffToWatch, startBuildWatch, pauseWatcher, resumeWatcher, toggleWatch } = useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, killCurrent, markBuildInterrupted, appendWatch, selectLogTab, refuseInTerminal, terminalStateRef, terminalKillRef, markTerminalRunning });
   // A watch that ended by itself, or was never started because the build
   // ahead of it failed, is said on the page with "Its last lines are in the
   // Logs." So the logs come up, on the watch's tab, when that happens. A
@@ -1257,7 +1346,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // The dev server (#554): its state, its guards and its one button. It is
   // called here because starting it needs everything above: the build watch,
   // the logs, the mail, the terminal's lock and the script runner.
-  const { serverUrl, starting, running, isServerStarting, isDevProcessActive, serverFailure, startElapsed, toggleDevServer } = useDevServer({ sitePath, confirm, projectBuild, hasBuilt, setHasBuilt, skipInit, appendRuntime, revealServerLog, ensureStick, startDebugTail, stopDebugTail, listenForMail, stopListeningForMail, loadMail, startBuildWatch, watchStateRef, buildInterruptedRef, currentRunIdRef, terminalKillRef, markTerminalRunning });
+  const { serverUrl, serverXdebug, serverXdebugHeldBy, starting, running, isServerStarting, isDevProcessActive, serverFailure, startElapsed, toggleDevServer } = useDevServer({ sitePath, confirm, projectBuild, hasBuilt, setHasBuilt, skipInit, appendRuntime, revealServerLog, ensureStick, startDebugTail, stopDebugTail, listenForMail, stopListeningForMail, loadMail, startBuildWatch, watchStateRef, buildInterruptedRef });
   const markSkipWizard = useCallback(async () => {
     await window.api.setSkipInitWizard(sitePath, true);
     setSkipInit(true);
@@ -1281,16 +1370,19 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // here is the gates and the calls. What an edge asks for waits until the
   // site is ready for it, its status read and its setup done, and is
   // dropped by a deactivation first. Nothing starts under an update, a
-  // setup or a deletion, and nothing that is already running or starting is
-  // started again: the watch is started after the server's start has
-  // answered, and only where that start did not bring it up.
+  // setup, a deletion or a build that holds the starts (#503: the buttons
+  // are held, and this is the one caller that does not go through them), and
+  // nothing that is already running or starting is started again: the watch
+  // is started after the server's start has answered, and only where that
+  // start did not bring it up.
+  const buildHolds = buildHoldsStarts({ building, watchOwnsBuild, watchState });
   const autoStart = useRef({ open: false, resumed: false });
   useEffect(() => { autoStart.current.open = isActive; }, [isActive]);
   const starters = useRef({ toggleDevServer, startBuildWatch });
   useEffect(() => { starters.current = { toggleDevServer, startBuildWatch }; });
   useEffect(() => {
     if (statusLoading || !skipInit || !settings) return;
-    if (isPending || isDeleting || isUpdating || setupChainState !== 'idle') return;
+    if (isPending || isDeleting || isUpdating || buildHolds || setupChainState !== 'idle') return;
     const plan = autoStartPlan({ open: autoStart.current.open, isActive, resumed: autoStart.current.resumed, resume, settings });
     if (plan.consumeOpen) autoStart.current.open = false;
     if (plan.consumeResume) autoStart.current.resumed = true;
@@ -1306,13 +1398,13 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
       // eslint-disable-next-line no-console -- reaches the log file, see the note in useDetectedEditors.
       console.error('Could not start what opening the site asks for:', err);
     });
-  }, [isActive, resume, settings, statusLoading, skipInit, isPending, isDeleting, isUpdating, setupChainState, isDevProcessActive, watchStateRef, terminalStateRef]);
+  }, [isActive, resume, settings, statusLoading, skipInit, isPending, isDeleting, isUpdating, buildHolds, setupChainState, isDevProcessActive, watchStateRef, terminalStateRef]);
 
   // What the page says about the site's two processes (#557), in the header
   // and in the details alike. Decided in site-processes.cjs, and worked out
-  // here because an update of trunk holds both.
-  const serverState = serverProcess({ active: isDevProcessActive, starting: isServerStarting, isUpdating, failure: serverFailure });
-  const watchProcessState = watchProcess({ state: watchState, compiling: watchCompiling, exitCode: watchExitCode, exitOf: watchExitOf, isUpdating, updateWaitingOnWatch, sourceDir: project.cards.sourceDir });
+  // here because an update of trunk holds both, and so does a build (#503).
+  const serverState = serverProcess({ active: isDevProcessActive, starting: isServerStarting, isUpdating, building: buildHolds, failure: serverFailure });
+  const watchProcessState = watchProcess({ state: watchState, compiling: watchCompiling, exitCode: watchExitCode, exitOf: watchExitOf, isUpdating, updateWaitingOnWatch, building: buildHolds, sourceDir: project.cards.sourceDir });
   const serverSectionState = serverSection({ url: serverUrl, running, starting: isServerStarting, elapsed: startElapsed });
   // The sites list draws this server's dot before the site's name whether or
   // not the site is open, and this is how it learns what to draw: what the
@@ -1320,27 +1412,66 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // taken back when the view goes: the report before a change is taken back
   // in the same commit as the new one is made, so the list sees one change,
   // not a grey dot in between.
+  // The report also says whether the server has Xdebug (#723), for the other
+  // sites' details to say whose server has it.
   const { status: serverDotStatus, text: serverDotText } = serverReport(serverState);
+  const reportsXdebug = running && serverXdebug;
   useEffect(() => {
     if (!onServerStatus) return undefined;
-    onServerStatus(sitePath, { status: serverDotStatus, text: serverDotText });
+    onServerStatus(sitePath, { status: serverDotStatus, text: serverDotText, xdebug: reportsXdebug });
     return () => onServerStatus(sitePath, null);
-  }, [onServerStatus, sitePath, serverDotStatus, serverDotText]);
+  }, [onServerStatus, sitePath, serverDotStatus, serverDotText, reportsXdebug]);
+  // Step debugging (#723): what the running server has, whose server has it
+  // when this one does not, and what each editor needs.
+  const xdebug = xdebugSection({ setting: Boolean(settings && settings.xdebug), running, startedWith: serverXdebug, heldAtStart: Boolean(serverXdebugHeldBy), sitePath, servers: serverReports, nameFor: siteNameFor, serve: project.serve, url: serverUrl });
+  // Which editor's setup is open, by its id in `xdebugEditors`, or null.
+  const [xdebugEditor, setXdebugEditor] = useState(null);
+  // The dialog shows only while the server has Xdebug. A server that goes
+  // closes it, and the choice goes with it, or the next start would open
+  // the dialog unasked.
+  const xdebugOn = Boolean(xdebug && xdebug.on);
+  useEffect(() => { if (!xdebugOn) setXdebugEditor(null); }, [xdebugOn]);
+  // The setup menu offers the editors found on this machine, looked for
+  // again each time the server has Xdebug.
+  useEffect(() => { if (xdebugOn) loadDetected(); }, [xdebugOn, loadDetected]);
+  const setupEditors = useMemo(() => xdebugEditors(detectedEditors), [detectedEditors]);
+  // The editor chosen in Settings opens its setup without the menu (#767).
+  const setupEditor = xdebugSetupEditor({ editors: setupEditors, preferred: settings?.editor ?? null });
+  // A copy that failed says so on its button, and why in the log.
+  const copyXdebugConfig = useCallback(async (text) => {
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error('Clipboard access is not available in this environment');
+      }
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      // eslint-disable-next-line no-console -- reaches the log file: logging.js initializes electron-log with spyRendererConsole.
+      console.error('Could not copy a value for the editor:', err);
+      return false;
+    }
+  }, []);
   // A link to the running site is opened in the browser by the main process.
   const openSiteLink = (url) => window.api.openExternal(url);
 
   // What the site's menu does (#556). Which items it offers is decided in
   // site-menu.cjs; this is each one's function. Copying the path says so in a
   // toast, since the menu is gone by then and the details, whose own button
-  // says it on itself, may be put away.
+  // says it on itself, may be put away. Every action here acts on this row's
+  // site without opening it, except update-trunk: its progress only renders
+  // on the active site, so a request from a different row's context menu
+  // opens that site first, otherwise the update runs with nothing to show
+  // for it (#666 review).
   const detailsId = useId();
   const runSiteMenuAction = async (item) => {
     if (item.id === 'rename') openRenameModal();
     else if (item.id === 'copy-path') { if (await writePathToClipboard()) confirm(__('Copied the path')); }
     else if (item.id === 'show-in-file-manager') await showInFileManager();
-    else if (item.id === 'update-trunk') await startTrunkUpdate();
-    else if (item.id === 'open-in') await openIn(item.path);
-    else if (item.id === 'open-in-other') await openIn(null);
+    else if (item.id === 'update-trunk') {
+      if (!isActive) onActivate?.();
+      await startTrunkUpdate();
+    }
+    else if (openInEditorPath(item) !== undefined) await openIn(openInEditorPath(item));
     else if (item.id === 'delete') askFirst(deleteSiteQuestion(displayName), () => onDelete(sitePath));
   };
 
@@ -1348,7 +1479,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // ticket offers, the preview, and the chain. Called here because it runs
   // through everything above, and because what follows reads whether an
   // apply is under way.
-  const { applyState, isApplying, applyKind, applySteps, applyStepStates, applyPreview, setApplyPreview, applyError, setApplyError, applyConflict, setApplyConflict, applyNotice, setApplyNotice, clearApplyError, prUrlInput, setPrUrlInput, fetchingPr, fetchingAttachment, ticketPatches, ticketPatchesLoading, tracAttachments, tracAttachmentsLoading, patchAttachments, loadTicketPatches, loadTracAttachments, choosePatchFile, previewPr, previewAttachment, previewPrFromInput, runPrSwitch, runApply } = useApplyPatch({ sitePath, project, workItem, showTracCards, isActive, tracTicket, appliedPatch, pullRequest, ticketBranches, setTicketError, setBlockedByTrunkWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef, confirm, loadStatus, refreshDirty, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, applyHandOffRef, handOffToWatch, pauseWatcher, resumeWatcher, watchRebuildsOnStart });
+  const { applyState, isApplying, applyKind, applySteps, applyStepStates, applyPreview, setApplyPreview, applyError, setApplyError, applyConflict, setApplyConflict, applyNotice, setApplyNotice, clearApplyError, prUrlInput, setPrUrlInput, fetchingPr, fetchingAttachment, ticketPatches, ticketPatchesLoading, tracAttachments, tracAttachmentsLoading, patchAttachments, loadTicketPatches, loadTracAttachments, choosePatchFile, previewPr, previewAttachment, previewPrFromInput, runPrSwitch, runApply } = useApplyPatch({ sitePath, project, workItem, showTracCards, isActive, tracTicket, appliedPatch, pullRequest, ticketBranches, setTicketError, setBlockedByTrunkWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef, confirm, loadStatus, refreshDirty, forgetChangedFiles, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, applyHandOffRef, handOffToWatch, pauseWatcher, resumeWatcher, watchRebuildsOnStart });
 
   // The tickets with work on this site (#108), in a card of their own (#240)
   // below the Trac ticket card and the patch one — which ticket am I on, what
@@ -1483,6 +1614,20 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
       {ticketError ? (
         <Notice.Root intent="error" role="alert" spokenMessage={SILENT}>
           <Notice.Description>{ticketError}</Notice.Description>
+          {/* The issues a refused pull request fixes, one click from being
+              linked instead of looked up on GitHub (#748). */}
+          {offeredIssues.length ? (
+            <Notice.Actions>
+              {offeredIssues.map((issue) => (
+                <ReasonedUiButton key={issue} variant="outline" tone="neutral" size="compact" reason={ticketActionsReason} onClick={() => linkOfferedIssue(issue)}>
+                  {
+                    // translators: %d: a GitHub issue number, such as 70001.
+                    sprintf(__('Link #%d'), issue)
+                  }
+                </ReasonedUiButton>
+              ))}
+            </Notice.Actions>
+          ) : null}
         </Notice.Root>
       ) : null}
       {switchProgressLine}
@@ -1496,6 +1641,11 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // Where the note goes moves with the ticket: a change that belongs to
   // #12345 is news for the ticket card, one that belongs to nothing is news
   // for the buttons that would give it somewhere to go.
+  // What "Discard your changes" would take (#669), and whether that is
+  // nothing: a patch or PR that stays, with no work of the contributor's on it.
+  const changedGroups = changedFileGroups({ appliedPatch, pullRequest, unsubmitted });
+  const editedByYou = ownEditCount(changedGroups, unsubmitted);
+  const nothingOfYours = editedByYou === 0 && Boolean(appliedPatch?.kept || pullRequest);
   const changesNote = changesNoteParts({ ...(worktreeDirty || {}), tracTicket, pullRequest, workItemNoun: workItem.noun });
   const staleTicketNotice = ticketTrunkNotice({ ticketId: tracTicket, behind: ticketBehindTrunk, noun: workItem.noun });
   const legacyNotice = legacySiteNotice({ legacy });
@@ -1529,12 +1679,19 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     exists: applyPreview.exists,
     moved: applyPreview.moved,
     hasEdits: applyPreview.hasEdits,
-    state: applyPreview.prState
+    state: applyPreview.prState,
+    setAside: applyPreview.setAside,
+    returnTo: applyPreview.returnTo,
+    noun: workItem.noun,
+    measuredFromSite: applyPreview.measuredFromSite
   }) : null;
   // The layer exits reach the same two operations the changes note does, so
   // they go through the same guard: a discard is a force checkout, and running
   // it under a live dev server or a half-finished install rewrites the tree
   // from under it. Not re-derived here — that is how a second answer starts.
+  // Why a file's revert button is held, if it is (#669): the guard and the
+  // sentences the discard link has, since it writes the tree the same way.
+  const revertReason = discardDisabledReason({ patchHasChanges: true, isUpdating, installing, building, devServerActive: isDevProcessActive, discarding });
   const layerExitBlocked = discardBlocked({ isUpdating, installing, building, devServerActive: isDevProcessActive, discarding });
   const layerExit = layerExitFailure({ patchSaveError, discardError });
 
@@ -1707,19 +1864,52 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     await loadPatchText();
   };
 
-  // One discard for both entry points — the note's link and the modal's. The
-  // question is the same one the dirty-update modal asks; the user has
-  // already chosen, this is the last chance to notice they chose wrong.
-  // Both links disable through discardBlocked; no re-check in here. The
-  // question's dialog is modal, so nothing the contributor can press starts
-  // what discardBlocked names while it is up.
-  const discardAllChanges = () => askFirst(discardQuestion(), async () => {
+  // Two discards, one flow. "Discard your changes" (the note's link and the
+  // modal's) keeps the applied patch or checked-out PR (#669), so its question
+  // says what stays. "Discard this ticket to its base" (the layer exits) is
+  // for when the patch itself is the problem, and takes it too; its question
+  // is the one the dirty-update modal asks. All three links disable through
+  // discardBlocked; no re-check in here. The question's dialog is modal, so
+  // nothing the contributor can press starts what discardBlocked names while
+  // it is up.
+  const discardYourChanges = () => {
+    runDiscard(discardYourChangesQuestion({ editedCount: editedByYou, appliedPatch, pullRequest }), { keepChange: true });
+  };
+  const discardTicketToBase = () => runDiscard(discardQuestion(), {});
+  // One file of "Discard your changes" (#669), from its row under "Changed
+  // files". It holds the same guard as a discard while it runs, since it
+  // writes the tree the same way, and the list follows it as it follows a
+  // discard.
+  const revertFile = (file, { fromChange }) => {
+    const question = revertFileQuestion(file, { fromChange, pullRequest: fromChange ? pullRequest : null });
+    askFirst(question, async () => {
+      setDiscarding(true);
+      setRevertError(null);
+      try {
+        let outcome;
+        try {
+          outcome = revertOutcome(await window.api.revertFile(sitePath, file.path));
+        } catch (e) {
+          outcome = revertOutcome({ ok: false, error: e && e.message ? e.message : String(e) });
+        }
+        if (!outcome.ok) {
+          setRevertError(outcome.message);
+          return;
+        }
+        applyDiscardToNote(outcome);
+        confirm(question.done);
+      } finally {
+        setDiscarding(false);
+      }
+    });
+  };
+  const runDiscard = (question, options) => askFirst(question, async () => {
     setDiscarding(true);
     setDiscardError(null);
     try {
       let outcome;
       try {
-        outcome = discardOutcome(await window.api.discardToBase(sitePath));
+        outcome = discardOutcome(await window.api.discardToBase(sitePath, options));
       } catch (e) {
         // A rejected invoke never returns a reply object; shape it into one so
         // the failure reaches the same red line instead of vanishing.
@@ -1730,42 +1920,41 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
         return;
       }
       applyDiscardToNote(outcome);
-      const feedback = applyFeedbackAfterDiscard(outcome);
+      const feedback = applyFeedbackAfterDiscard(outcome, { appliedPatch, applyError, applyConflict, applyNotice });
       setAppliedPatch(feedback.appliedPatch);
       setApplyError(feedback.applyError);
       setApplyConflict(feedback.applyConflict);
       setApplyNotice(feedback.applyNotice);
       writeToTerminal(`\n${__('Discarded local changes.')}\n`);
-      confirm(__('All changes discarded.'));
+      confirm(discardToast(outcome, { pullRequest }));
       if (isPatchOpen) await loadPatchText();
     } finally {
       setDiscarding(false);
     }
   });
 
-  // The sentence is one thing wherever it renders; only the wrapper differs.
-  // Its two links are marked in it, so it reaches a translator whole.
-  const changesNoteBody = changesNote ? (
+  // By the buttons the note is one sentence with its two links marked in it,
+  // so it reaches a translator whole. In the ticket card it is a notice with
+  // the same two actions as buttons (below).
+  const discardReason = discardDisabledReason({
+    patchHasChanges: true,
+    nothingOfYours,
+    isUpdating,
+    installing,
+    building,
+    devServerActive: isDevProcessActive,
+    discarding
+  });
+  const discardErrorText = discardError ? <Text variant="body-sm" className="error-text">{discardError}</Text> : null;
+  const changesNoteBody = changesNote && changesNote.placement === 'buttons' ? (
     <>
       <span>
         {createInterpolateElement(changesNote.sentence, {
           review: <Button variant="link" onClick={openPatchModal} disabled={isUpdating} />,
-          discard: (
-            <DiscardChangesLink
-              onClick={discardAllChanges}
-              reason={discardDisabledReason({
-                patchHasChanges: true,
-                isUpdating,
-                installing,
-                building,
-                devServerActive: isDevProcessActive,
-                discarding
-              })}
-            />
-          )
+          discard: <DiscardChangesLink onClick={discardYourChanges} reason={discardReason} />
         })}
       </span>
-      {discardError ? <Text variant="body-sm" className="error-text">{discardError}</Text> : null}
+      {discardErrorText}
     </>
   ) : null;
 
@@ -1804,6 +1993,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     patchLoading,
     patchLoadFailed,
     patchHasChanges,
+    nothingOfYours,
     isUpdating,
     installing,
     building,
@@ -2000,15 +2190,22 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   ) : null;
   const ticketChangesNote = changesNote && changesNote.placement === 'ticket' ? (
     <Stack direction="column" gap="xs">
-      <Text variant="body-md">{changesNoteBody}</Text>
-      <Text variant="body-sm" className="muted-label">{changesNote.unlinkNote}</Text>
+      <Notice.Root intent="info" spokenMessage={SILENT}>
+        <Notice.Title>{changesNote.title}</Notice.Title>
+        <Notice.Description>{changesNote.body}</Notice.Description>
+        <Notice.Actions>
+          <UiButton variant="outline" tone="neutral" size="compact" disabled={isUpdating} onClick={openPatchModal}>{changesNote.review}</UiButton>
+          <ReasonedUiButton variant="outline" tone="neutral" size="compact" reason={discardReason} onClick={discardYourChanges}>{discardLabel()}</ReasonedUiButton>
+        </Notice.Actions>
+      </Notice.Root>
+      {discardErrorText}
     </Stack>
   ) : null;
   const patchReadBlocked = isApplying || isUpdating || installing || building || Boolean(applyPreview);
   // The two ways out the apply card offers of a patch that cannot be lifted
   // back out, or that would not go on: the same two the changes note has,
   // behind the same guard, with what either said when it failed.
-  const layerExits = { blocked: layerExitBlocked, onSaveCopy: savePatch, onDiscard: discardAllChanges, message: layerExit.message };
+  const layerExits = { blocked: layerExitBlocked, onSaveCopy: savePatch, onDiscard: discardTicketToBase, message: layerExit.message };
   // Choosing another patch is walking away from this one, so everything
   // about it goes: the preview, whose presence holds the lists' Apply
   // buttons, and the failure itself, which would otherwise sit above the new
@@ -2097,7 +2294,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           detailsOpen={detailsOpen}
           detailsId={detailsId}
           onToggleDetails={onToggleDetails}
-          menu={{ platform: window.api?.platform, editors: detectedEditors, detecting: detectingEditors, isPending, isDeleting, updateHeld }}
+          menu={{ platform: window.api?.platform, editors: detectedEditors, detecting: detectingEditors, isPending, isDeleting, updateHeld, preferred: settings?.editor ?? null }}
           onMenuOpen={loadDetected}
           onAction={runSiteMenuAction}
           work={skipInit ? {
@@ -2116,6 +2313,26 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           } : null}
         />
       ) : null}
+      {fileMenu ? createPortal(
+        <OpenFileInMenu
+          anchor={fileMenu.anchor}
+          editors={fileMenu.editors}
+          onAction={runFileMenuAction}
+          onClose={() => setFileMenu(null)}
+        />,
+        document.body
+      ) : null}
+      {contextMenu ? createPortal(
+        <SiteContextMenu
+          key={contextMenu.serial}
+          position={contextMenu.position}
+          menu={{ platform: window.api?.platform, editors: detectedEditors, detecting: detectingEditors, isPending, isDeleting, updateHeld, preferred: settings?.editor ?? null }}
+          onMenuOpen={loadDetected}
+          onAction={runSiteMenuAction}
+          onClose={onCloseContextMenu}
+        />,
+        document.body
+      ) : null}
       <div className={detailsOpen ? 'dashboard' : 'dashboard is-sidebar-collapsed'}>
       <div className="dashboard-main">
     {/* With no modal in the way, this is the only place a failed open can
@@ -2127,7 +2344,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
         <Notice.Description>{editorNotice.message}</Notice.Description>
         {editorNotice.offerPicker ? (
           <Notice.Actions>
-            <UiButton variant="outline" tone="neutral" size="compact" onClick={() => void openIn(null)}>{__('Choose application…')}</UiButton>
+            <UiButton variant="outline" tone="neutral" size="compact" onClick={() => void openIn(null, editorNotice.relPath)}>{__('Choose application…')}</UiButton>
           </Notice.Actions>
         ) : null}
       </Notice.Root>
@@ -2275,7 +2492,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
             browseUrl: project.workItem.browseUrl
           }}
           unlink={{ onUnlink: unlinkTicket, reason: ticketActionsReason }}
-          details={showTracCards ? { info: tracInfo, loading: tracAttachmentsLoading, onRead: loadTracAttachments } : null}
+          details={showTracCards ? { info: tracInfo, readAt: tracAttachments?.checkedAt || null, loading: tracAttachmentsLoading, onRead: loadTracAttachments } : null}
           staleNotice={staleTicketNotice ? {
             ...staleTicketNotice,
             busy: ticketSaving,
@@ -2299,11 +2516,13 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
             loading: tracAttachmentsLoading,
             items: patchAttachments,
             latest: latestPatch,
+            appliedLabel: appliedPatchLabel,
             onLoad: loadTracAttachments,
             loadDisabled: isApplying || isUpdating || installing || building,
             apply: { hidden: Boolean(pullRequest), disabled: patchReadBlocked, fetching: fetchingAttachment, onApply: previewAttachment }
           } : null}
           latestIsAttachment={latestIsAttachment}
+          workApplied={Boolean(pullRequest || appliedPatch)}
         />
       ) : null}
       {skipInit && (!pullRequest || isApplying || Boolean(applyError)) ? (
@@ -2376,12 +2595,19 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           // What every site's server starts with (#559), from the settings:
           // the PHP it will start on, which is not always the one set.
           phpVersion: startingPhp,
-          debug: settings ? { wpDebug: settings.wpDebug, scriptDebug: settings.scriptDebug } : null
+          debug: settings ? { wpDebug: settings.wpDebug, scriptDebug: settings.scriptDebug, xdebug: settings.xdebug } : null,
+          // What the running server says of Xdebug (#723), which keeps what
+          // it started with.
+          xdebug
         }}
         pathCopied={pathCopied}
         onCopyPath={copyPath}
+        xdebugEditors={setupEditors}
+        xdebugSetupEditor={setupEditor}
+        onOpenXdebugSetup={setXdebugEditor}
         server={skipInit ? { process: serverState, section: serverSectionState, onToggle: toggleDevServer, onOpen: openSiteLink } : null}
         watch={skipInit ? { process: watchProcessState, onToggle: toggleWatch } : null}
+        changed={{ ...changedGroups, onOpenFile: openAffectedFile, onRevertFile: revertFile, revertReason, revertError }}
       />
       </div>
       {dirtyModalOpen ? (
@@ -2394,6 +2620,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           onClose={() => setDirtyModalOpen(false)}
         />
       ) : null}
+      <XdebugSetupDialog editor={xdebugOn ? setupEditors.find((entry) => entry.id === xdebugEditor) || null : null} config={xdebug ? xdebug.config : ''} zed={xdebug ? xdebug.zed : ''} sublime={xdebug ? xdebug.sublime : ''} phpStorm={xdebug ? xdebug.phpStorm : []} onCopy={copyXdebugConfig} onClose={() => setXdebugEditor(null)} />
       <RenameSiteDialog open={renameModalOpen} sitePath={sitePath} displayName={displayName} onRename={onRename} onClose={closeRenameModal} />
       <ConfirmDialog question={asking ? asking.question : null} onConfirm={() => asking.action()} onClose={() => setAsking(null)} />
       {isPatchOpen && (
@@ -2422,7 +2649,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
               discardError={discardError}
               onSave={savePatch}
               onCopy={copyPatch}
-              onDiscard={discardAllChanges}
+              onDiscard={discardYourChanges}
             />
           }
         >

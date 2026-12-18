@@ -18,6 +18,7 @@ const { pathToFileURL } = require('node:url');
 const {
 	fetchPullRequestHead,
 	describePullRequestHead,
+	fetchOriginTrunk,
 	pullRequestBranchState,
 	checkoutPullRequest,
 	leavePullRequest
@@ -136,6 +137,36 @@ test('describePullRequestHead: the files are the pull request\'s own diff from w
 	assert.equal((await describePullRequestHead(dir, prOid, { currentHead: baseOid })).needsInstall, false, 'currentHead is honoured over HEAD');
 });
 
+// A site whose trunk is behind the commit the pull request left from (#701):
+// trunk's commits in between are not the pull request's either.
+test('describePullRequestHead: a pull request newer than the site\'s trunk lists only its own files (#701)', async (t) => {
+	const { origin, dir, baseOid } = await makeSiteAndOrigin(t);
+	gitOk(['rm', '-q', README], origin);
+	const trunkOid = commitFiles(origin, writeFiles(origin, { [LOCKFILE]: '{"lockfileVersion":2}\n' }), 'trunk moves');
+	const prOid = addPullRequest(origin, 8, { 'src/new.php': '<?php // new\n' });
+	const { oid: fetchedTrunk } = await fetchOriginTrunk(dir);
+	await fetchPullRequestHead(dir, 8);
+
+	assert.equal(fetchedTrunk, trunkOid);
+	const described = await describePullRequestHead(dir, prOid, { trunkRef: fetchedTrunk });
+	assert.equal(described.base, trunkOid);
+	assert.deepEqual(described.files, [{ path: 'src/new.php', kind: 'added' }]);
+	// Measuring from origin's trunk moved nothing the contributor has.
+	assert.equal(gitOk(['rev-parse', TRUNK], dir).trim(), baseOid);
+	assert.equal(gitOk(['rev-parse', 'HEAD'], dir).trim(), baseOid);
+});
+
+// A site added from disk need not track origin's trunk at all: no fetch
+// refspec, no remote-tracking ref. The commit comes from the fetch itself.
+test('fetchOriginTrunk: returns origin\'s trunk on a site that does not track it (#701)', async (t) => {
+	const { origin, dir } = await makeSiteAndOrigin(t);
+	const trunkOid = commitFiles(origin, writeFiles(origin, { [LOCKFILE]: '{"lockfileVersion":2}\n' }), 'trunk moves');
+	gitOk(['config', '--unset-all', 'remote.origin.fetch'], dir);
+	gitOk(['update-ref', '-d', `refs/remotes/origin/${TRUNK}`], dir);
+
+	assert.equal((await fetchOriginTrunk(dir)).oid, trunkOid);
+});
+
 test('describePullRequestHead: commit ids are validated before Git reads them (#458)', async (t) => {
 	const { origin, dir } = await makeSiteAndOrigin(t);
 	const prOid = addPullRequest(origin, 7, { [LOGIN]: '<?php // pr 7\n' });
@@ -201,7 +232,7 @@ test('checkoutPullRequest from a ticket: the ticket\'s work is parked on its own
 
 	const result = await checkoutPullRequest(dir, 7, { headOid, fromBaseOid: baseOid, onProgress: (p) => progress.push(p) });
 
-	assert.deepEqual(result, { ref: 'pr/7', from: 'ticket/60001', to: 'pr/7', parked: true, created: true, moved: false });
+	assert.deepEqual(result, { ref: 'pr/7', from: 'ticket/60001', to: 'pr/7', parked: true, created: true, moved: false, excluded: [], removed: [], cleanupErrors: [] });
 	assert.equal(currentBranch(dir), 'pr/7');
 	assert.equal(resolveRef(dir, 'HEAD'), prOid, 'the branch is at the pull request\'s head, its author\'s commit');
 	assert.equal(read(dir, LOGIN), '<?php // pr 7\n');
@@ -237,7 +268,7 @@ test('checkoutPullRequest from trunk: nothing to park when trunk is clean, and a
 
 	writeFiles(dir, { [README]: 'trunk\n' });
 	const result = await checkoutPullRequest(dir, 7, { headOid });
-	assert.deepEqual(result, { ref: 'pr/7', from: TRUNK, to: 'pr/7', parked: false, created: true, moved: false });
+	assert.deepEqual(result, { ref: 'pr/7', from: TRUNK, to: 'pr/7', parked: false, created: true, moved: false, excluded: [], removed: [], cleanupErrors: [] });
 	assert.equal(resolveRef(dir, 'HEAD'), prOid);
 	assert.equal(resolveRef(dir, TRUNK), baseOid);
 });
@@ -325,7 +356,7 @@ test('leavePullRequest: edits made on the pull request are parked as one commit 
 
 	const result = await leavePullRequest(dir, { returnTo: 'ticket/60001', headOid, onProgress: (p) => progress.push(p) });
 
-	assert.deepEqual(result, { from: 'pr/7', to: 'ticket/60001', parked: true, fellBack: false });
+	assert.deepEqual(result, { from: 'pr/7', to: 'ticket/60001', parked: true, fellBack: false, excluded: [], removed: [], cleanupErrors: [] });
 	assert.equal(currentBranch(dir), 'ticket/60001');
 	assert.equal(read(dir, README), 'my ticket\n');
 	assert.equal(read(dir, LOGIN), '<?php // trunk\n', 'the pull request is gone from the worktree with the branch');
@@ -368,7 +399,35 @@ test('leavePullRequest: a return branch that is gone falls back to trunk, and a 
 	assert.equal(read(dir, README), 'tweak\n');
 	writeFiles(dir, { [README]: 'trunk\n' });
 	const result = await leavePullRequest(dir, { returnTo: 'ticket/60001', headOid });
-	assert.deepEqual(result, { from: 'pr/7', to: TRUNK, parked: false, fellBack: true });
+	assert.deepEqual(result, { from: 'pr/7', to: TRUNK, parked: false, fellBack: true, excluded: [], removed: [], cleanupErrors: [] });
+	assert.equal(currentBranch(dir), TRUNK);
+});
+
+// main.js logs a switch's cleanup from what these two hand back, so a field
+// they drop is a pull request switch that leaves no trace (#523).
+test('checkoutPullRequest and leavePullRequest hand back what the switch removed and excluded (#523)', async (t) => {
+	const { origin, dir } = await makeSiteAndOrigin(t);
+	// Trunk's `src/` is not in the pull request; its `extra/` and the nested
+	// `.gitignore` are not on trunk (the #529 and #521 shapes).
+	addPullRequest(origin, 7, {
+		'extra/package.json': '{}\n',
+		'pkg/.gitignore': 'cache/\n',
+		'pkg/index.js': '// pr 7\n'
+	}, { remove: [LOGIN] });
+	const { oid: headOid } = await fetchPullRequestHead(dir, 7);
+	writeFiles(dir, { 'src/node_modules/dep/index.js': '// installed on trunk\n' });
+
+	const checkout = await checkoutPullRequest(dir, 7, { headOid });
+
+	assert.deepEqual(checkout.removed, ['src']);
+	assert.deepEqual(checkout.cleanupErrors, []);
+
+	writeFiles(dir, { 'extra/node_modules/dep/index.js': '// installed on the pull request\n', 'pkg/cache/data.json': '{}\n' });
+	const leave = await leavePullRequest(dir, { returnTo: TRUNK, headOid });
+
+	assert.deepEqual(leave.removed, ['extra']);
+	assert.deepEqual(leave.excluded, ['pkg/cache/']);
+	assert.deepEqual(leave.cleanupErrors, []);
 	assert.equal(currentBranch(dir), TRUNK);
 });
 
@@ -388,7 +447,7 @@ test('checkoutPullRequest again after the pull request moved: the branch follows
 	assert.deepEqual(await pullRequestBranchState(dir, 7, { headOid, recordedHeadOid: first }), { ref: 'pr/7', exists: true, tip: first, hasEdits: false, moved: true });
 
 	const result = await checkoutPullRequest(dir, 7, { headOid, recordedHeadOid: first });
-	assert.deepEqual(result, { ref: 'pr/7', from: TRUNK, to: 'pr/7', parked: false, created: false, moved: true });
+	assert.deepEqual(result, { ref: 'pr/7', from: TRUNK, to: 'pr/7', parked: false, created: false, moved: true, excluded: [], removed: [], cleanupErrors: [] });
 	assert.equal(resolveRef(dir, 'HEAD'), second);
 	assert.equal(read(dir, LOGIN), '<?php // pr 7, v2\n');
 

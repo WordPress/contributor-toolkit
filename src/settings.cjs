@@ -72,6 +72,10 @@ const SETTINGS = {
 	// anyone's to change.
 	wpDebug: { fallback: true, accept: acceptSwitch },
 	scriptDebug: { fallback: true, accept: acceptSwitch },
+	// Xdebug in the server's PHP, for step debugging (#723). Off unless
+	// turned on: it slows every request, and most contributors never attach
+	// a debugger.
+	xdebug: { fallback: false, accept: acceptSwitch },
 	// What starts when a site is opened: its development server, its build
 	// watch, both or neither. Off unless turned on: a server is minutes of
 	// CPU on a laptop at a Contributor Day.
@@ -120,6 +124,18 @@ const SETTINGS = {
 			if (!isDirectory(value)) return { ok: false, error: __('That folder does not exist.') };
 			return { ok: true, value };
 		}
+	},
+	// The editor a file of "Changed files" opens in (#738), by its id in
+	// editor-launch.js's table, or nothing to ask each time. An id and not a
+	// path: what is launched is still the path detection finds, so an editor
+	// uninstalled since is as if none were set.
+	editor: {
+		fallback: null,
+		accept(value, { isEditor }) {
+			if (value === null || value === undefined || value === '') return { ok: true, value: null };
+			if (typeof value !== 'string' || !isEditor(value)) return { ok: false, error: __('Choose one of the editors the app found.') };
+			return { ok: true, value };
+		}
 	}
 };
 
@@ -145,13 +161,15 @@ function readSettings(preferences = {}) {
 		phpVersion: text('phpVersion'),
 		wpDebug: flag('wpDebug'),
 		scriptDebug: flag('scriptDebug'),
+		xdebug: flag('xdebug'),
 		autoStartServer: flag('autoStartServer'),
 		autoStartWatch: flag('autoStartWatch'),
 		quitBehavior: QUIT_BEHAVIOURS.includes(stored.quitBehavior) ? stored.quitBehavior : SETTINGS.quitBehavior.fallback,
 		theme: THEMES.includes(stored.theme) ? stored.theme : SETTINGS.theme.fallback,
 		customBackground: color('customBackground'),
 		customPrimary: color('customPrimary'),
-		newSiteLocation: text('newSiteLocation')
+		newSiteLocation: text('newSiteLocation'),
+		editor: text('editor')
 	};
 }
 
@@ -165,6 +183,7 @@ function readSettings(preferences = {}) {
  * @param {Function} deps.isDirectory  Whether a path is a folder on this machine.
  * @param {Function} deps.isLanguage   Whether a tag is one of the languages the app can show.
  * @param {Function} deps.isPhpVersion Whether a version is one the bundled Playground has.
+ * @param {Function} deps.isEditor     Whether an id is one of the editors detection knows.
  * @return {{ok: true, value: *}|{ok: false, error: string}} The value to store, or why not.
  */
 function acceptSetting(key, value, deps) {

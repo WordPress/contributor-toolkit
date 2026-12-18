@@ -173,8 +173,8 @@ const retryInstallButton = ( page ) => page.getByRole( 'button', { name: 'Retry 
 //
 // The tray is the window's and holds one thing at a time, for the site that
 // is open (#558). The footer has a button for each thing it can hold, pressed
-// while that one is showing, and the tray is named for what it holds.
-const trayToggle = ( page, name ) => page.getByRole( 'button', { name: `Toggle ${ name }`, exact: true } );
+// while that one is showing, and both are named for what it holds.
+const trayToggle = ( page, name ) => page.locator( '.app-footer' ).getByRole( 'button', { name, exact: true } );
 const tray = ( page, name ) => page.getByRole( 'complementary', { name, exact: true } );
 
 /**
@@ -283,6 +283,17 @@ const workItemHeading = ( page, title ) => page.getByRole( 'heading', { name: ti
  * @return {Object} The locator.
  */
 const workItemCard = ( page, title ) => page.getByRole( 'region', { name: title, exact: true } );
+
+/**
+ * The heading of a group in the work-item card's lists (#709), which is the
+ * button that folds it: "Other open PRs (2)", "Closed PRs (3)", "Other
+ * attachments (5)", as the card counts them.
+ *
+ * @param {Object} workItem The work-item card.
+ * @param {string} label    The group's heading, count included.
+ * @return {Object} Locator.
+ */
+const listGroupToggle = ( workItem, label ) => workItem.getByRole( 'heading', { name: label, exact: true } ).getByRole( 'button' );
 
 /**
  * The way from the card to the linked ticket or issue where it lives. It is
@@ -563,6 +574,7 @@ module.exports = {
 	workItemCard,
 	readTicketDetailsButton,
 	readPatchButton,
+	listGroupToggle,
 	openWorkItemButton,
 	workItemNumber,
 	ticketListCard,

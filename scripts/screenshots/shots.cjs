@@ -50,7 +50,7 @@ const path = require('path');
 const ui = require('../../tests/e2e/helpers/ui.cjs');
 const {
 	FIXTURE_ROOT, TICKET_FROM_TRAC, LINKED_PULL_REQUESTS, LINKED_TICKET, OTHER_TICKET,
-	SUMMARY_FILE, SUMMARY_FIXED, FIXED_LINE, SUMMARY_TEST_FILE, SUMMARY_TEST
+	SUMMARY_FILE, SUMMARY_FIXED, FIXED_LINE, SUMMARY_TEST_FILE, SUMMARY_TEST, SERVER_URL, SMTP_PORT
 } = require('./fixtures.cjs');
 
 // The fixture's site that is a real checkout (the `repo:` variants).
@@ -112,6 +112,9 @@ async function readTicketFromTrac(page) {
 	await ui.readTicketDetailsButton(page).click();
 	await page.getByText(TICKET_FROM_TRAC.ticket.summary).filter({ visible: true }).first().waitFor();
 	await page.getByText(TICKET_FROM_TRAC.items[0].filename).filter({ visible: true }).first().waitFor();
+	// The button clicked is gone and the ticket's title has taken its place,
+	// under the pointer: moved off, so the title is not photographed hovered.
+	await page.mouse.move(0, 0);
 }
 
 /**
@@ -219,6 +222,20 @@ const shots = [
 		prepare: async (page) => {
 			await selectSite(page, 'my-gutenberg-fix');
 			await ui.card(page, 'GitHub issue').waitFor();
+		}
+	},
+	{
+		// A pull request's number typed where the issue goes (#736), and the
+		// issue its description fixes offered in its place (#748).
+		slug: 'gutenberg-pull-request-refused',
+		tier: 'fixture',
+		variant: 'gutenberg',
+		target: (page) => ui.card(page, 'GitHub issue'),
+		prepare: async (page) => {
+			await selectSite(page, 'my-gutenberg-fix');
+			await ui.issueField(page).fill('86733');
+			await ui.linkIssueButton(page).click();
+			await page.getByRole('button', { name: 'Link #47401', exact: true }).waitFor();
 		}
 	},
 	{
@@ -383,12 +400,12 @@ const shots = [
 		slug: 'trac-ticket-panel',
 		tier: 'fixture',
 		variant: 'seeded',
-		// The ticket's facts and the pull requests that cite it: the card
-		// from its top to the foot of that list. The whole card is taller
-		// than the page has room for, and linked-pull-requests has the rest.
+		// The ticket and its facts: the card from its top to the line over
+		// the pull requests. The whole card is taller than the page has room
+		// for, and linked-pull-requests has the list.
 		clip: async (page) => {
 			const card = await ui.card(page, 'Trac ticket').boundingBox();
-			const next = await page.getByText('Trac attachments', { exact: true }).filter({ visible: true }).boundingBox();
+			const next = await page.getByText('Linked pull requests', { exact: true }).filter({ visible: true }).boundingBox();
 			return insideThePage(page, { x: card.x, y: card.y, width: card.width, height: next.y - 32 - card.y });
 		},
 		prepare: async (page) => {
@@ -411,6 +428,10 @@ const shots = [
 		prepare: async (page) => {
 			await openReadySite(page);
 			await readTicketFromTrac(page);
+			// Every group opened (#709), so the picture shows each kind of
+			// row and not only headings.
+			const folded = ui.card(page, 'Trac ticket').locator('.ticket-pr-group-toggle[aria-expanded="false"]');
+			while (await folded.count()) await folded.first().click();
 			// The page is put where the lists are whole, above the tray's
 			// buttons, before the picture is cut out of it.
 			await ui.card(page, 'Trac ticket').evaluate((card) => card.scrollIntoView({ block: 'end' }));
@@ -575,7 +596,64 @@ const shots = [
 			// What the card says of the change is read after the link has
 			// ended, by a read of its own, and is the last thing in the
 			// picture to arrive.
-			await page.getByText(`You have 1 unsubmitted change for ticket #${LINKED_TICKET}`, { exact: false }).filter({ visible: true }).first().waitFor();
+			await page.getByText(`1 unsubmitted change for ticket #${LINKED_TICKET}`, { exact: true }).filter({ visible: true }).first().waitFor();
+		}
+	},
+
+	{
+		slug: 'settings-dialog',
+		tier: 'fixture',
+		variant: 'seeded',
+		// The General tab is taller than the window the harness opens, and
+		// the dialog would scroll to reach its foot: a taller window, so the
+		// picture has every setting on the tab.
+		viewport: { width: 1200, height: 1300 },
+		target: (page) => ui.settingsDialog(page),
+		prepare: async (page) => {
+			await selectSite(page, 'my-first-patch');
+			await ui.settingsButton(page).click();
+			// The editors are the fixture's (see standInForTheOutside). The
+			// control is disabled until they are found, and a trial click
+			// waits for it to be enabled.
+			await ui.settingsDialog(page).getByLabel('Code editor', { exact: true }).click({ trial: true });
+			await page.mouse.move(0, 0);
+		}
+	},
+	{
+		slug: 'xdebug-setup-menu',
+		tier: 'fixture',
+		variant: 'seeded',
+		// The site's details from their heading to the foot of the menu of
+		// editors, open under the Debugging row.
+		clip: async (page) => {
+			const details = await page.getByRole('complementary', { name: 'Details of my-first-patch', exact: true }).boundingBox();
+			const menu = await page.getByRole('menu').filter({ visible: true }).boundingBox();
+			return insideThePage(page, { x: details.x - 8, y: details.y, width: details.width + 16, height: menu.y + menu.height + 16 - details.y });
+		},
+		prepare: async (page, app) => {
+			await selectSite(page, 'my-first-patch');
+			await page.getByText(LINKED_PULL_REQUESTS[0].title).waitFor();
+			// Turned on as a contributor does, in the settings.
+			await ui.settingsButton(page).click();
+			const dialog = ui.settingsDialog(page);
+			await ui.settingsTab(page, 'Sites').click();
+			await dialog.getByRole('switch', { name: 'Step debugging (Xdebug)', exact: true }).click();
+			await ui.closeDialogButton(dialog).click();
+			await dialog.waitFor({ state: 'detached' });
+			// The server's start is the fixture's, and says the server has
+			// Xdebug, as main says it of one started with the setting on.
+			await app.evaluate(({ ipcMain }, [serverUrl, smtpPort]) => {
+				ipcMain.removeHandler('playground:start');
+				ipcMain.handle('playground:start', async (event, sitePath) => {
+					event.sender.send('smtp:started', { sitePath, port: smtpPort });
+					event.sender.send('playground:url', { sitePath, url: serverUrl, xdebug: true });
+					return { ok: true, url: serverUrl, xdebug: true };
+				});
+			}, [SERVER_URL, SMTP_PORT]);
+			await ui.startDevServerButton(page).click();
+			const setup = page.getByRole('button', { name: 'Set up Xdebug for your editor', exact: true });
+			await setup.click();
+			await page.getByRole('menuitem', { name: 'VS Code', exact: true }).waitFor();
 		}
 	},
 

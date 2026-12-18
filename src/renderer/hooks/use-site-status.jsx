@@ -10,9 +10,10 @@ import { useCallback, useEffect, useState } from 'react';
 // shown: for the sites already listed, as the app opens. It runs again when
 // whoever calls it has changed what it would say: an install or a build
 // ending, a ticket linked, left, switched or moved onto trunk, a ticket's
-// work deleted when that leaves the checkout on trunk, an apply ending
-// however it ends, an update, the setup chain, and the window coming back
-// into focus while the site is the one on screen.
+// work deleted when that leaves the checkout on trunk, an apply, a revert or
+// a pull request switch landing on disk and again ending however it ends, an
+// update, the setup chain, and the window coming back into focus while the
+// site is the one on screen.
 //
 // `loadStatus` returns the status as well as storing it. The setup chain
 // re-probes when a clone finishes and decides from that read, which React has
@@ -29,11 +30,15 @@ import { useCallback, useEffect, useState } from 'react';
 // `ticketBehindTrunk` the same way; the dev server's start asks the main
 // process itself whether the site is built and copies that into `hasBuilt`;
 // skipping the first-run checklist sets `skipInit`; and discarding every
-// change clears `appliedPatch`, with no read after it. The other eight change
+// change clears `appliedPatch`, with no read after it. The other nine change
 // only through `loadStatus`.
 export function useSiteStatus({ sitePath, metaPatchRef }) {
   const [hasNodeModules, setHasNodeModules] = useState(false);
   const [installFailed, setInstallFailed] = useState(false);
+  // How the last npm run build ended, kept in the site's meta by main.js like
+  // the install's (#503): build/'s marker is written part-way through a build,
+  // so without it a build that failed late read as complete after a restart.
+  const [buildFailed, setBuildFailed] = useState(false);
   const [hasBuilt, setHasBuilt] = useState(false);
   const [skipInit, setSkipInit] = useState(false);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -59,6 +64,7 @@ export function useSiteStatus({ sitePath, metaPatchRef }) {
       const s = await window.api.getSiteStatus(sitePath);
       setHasNodeModules(Boolean(s?.hasNodeModules));
       setInstallFailed(Boolean(s?.installFailed));
+      setBuildFailed(Boolean(s?.buildFailed));
       setHasBuilt(Boolean(s?.hasBuilt));
       setSkipInit(Boolean(s?.skipInitWizard));
       setTrunkDate(s?.trunkDate || null);
@@ -89,6 +95,7 @@ export function useSiteStatus({ sitePath, metaPatchRef }) {
   return {
     hasNodeModules,
     installFailed,
+    buildFailed,
     hasBuilt,
     setHasBuilt,
     skipInit,

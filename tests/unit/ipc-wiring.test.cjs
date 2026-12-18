@@ -195,6 +195,9 @@ function createElectronStub({ ready = false } = {}) {
 			// covered by that module's own suite.
 			requestSingleInstanceLock: () => true,
 			setAsDefaultProtocolClient: () => true,
+			// Module scope too, for the one load below that is a hidden e2e run.
+			setPath() {},
+			setActivationPolicy() {},
 			// True, not false: `showWindowForDeepLink` refuses to open a window
 			// before the app is ready, and with this false the whole main-process
 			// half of the deep-link flow returned on its first line in every test
@@ -324,6 +327,27 @@ function spy(implementation = () => undefined) {
 	};
 	fn.calls = calls;
 	return fn;
+}
+
+// TOOLKIT_HIDE_WINDOWS=1, exported for a hidden e2e run (AGENTS.md), changes
+// what main.js does with its window; these tests assert the window a
+// contributor gets, so they never see the variable, except through
+// `loadHiddenMain`.
+delete process.env.TOOLKIT_HIDE_WINDOWS;
+
+// main.js as a hidden e2e run loads it: the variable, and the throwaway profile
+// it is honoured only beside. Both are read once, at load.
+function loadHiddenMain(options) {
+	const profile = process.env.TOOLKIT_USER_DATA_DIR;
+	process.env.TOOLKIT_HIDE_WINDOWS = '1';
+	process.env.TOOLKIT_USER_DATA_DIR = os.tmpdir();
+	try {
+		return loadMain(options);
+	} finally {
+		delete process.env.TOOLKIT_HIDE_WINDOWS;
+		if (profile === undefined) delete process.env.TOOLKIT_USER_DATA_DIR;
+		else process.env.TOOLKIT_USER_DATA_DIR = profile;
+	}
 }
 
 // Returns the recorders plus `invoke`, which calls a handler the way ipcMain
@@ -837,13 +861,15 @@ test('sites:delete reports a folder it could not remove instead of pretending (#
 
 test('site:status reports the trunk snapshot trunk-update read, not its own guess', async () => {
 	const readTrunkInfo = spy(async () => ({ trunkOid: 'abc123', trunkDate: '2026-01-01T00:00:00Z' }));
-	const settings = fakeSettingsStore({ sites: ['/sites/wp'], siteMeta: { '/sites/wp': { initialized: true } } });
+	const settings = fakeSettingsStore({ sites: ['/sites/wp'], siteMeta: { '/sites/wp': { initialized: true, buildFailed: true } } });
 	const main = loadMain({
 		stubs: { ...silentLogging(), ...settings.stubs, './trunk-update': { readTrunkInfo } }
 	});
 
 	const status = await main.invoke('site:status', '/sites/wp');
 
+	// The last build's outcome, which outlives the session (#503).
+	assert.equal(status.buildFailed, true);
 	assert.deepEqual(readTrunkInfo.calls, [['/sites/wp']]);
 	assert.equal(status.trunkOid, 'abc123');
 	assert.equal(status.trunkDate, '2026-01-01T00:00:00Z');
@@ -970,7 +996,7 @@ test('git:unsubmitted-work sees the parked ticket work a clean status hides (#23
 	assert.equal(narrow.dirty, false);
 
 	const wide = await main.invoke('git:unsubmitted-work', dir);
-	assert.deepEqual(wide, { ok: true, dirty: true, changedCount: 1, files: ['wp-login.php'] });
+	assert.deepEqual(wide, { ok: true, dirty: true, changedCount: 1, files: ['wp-login.php'], entries: [{ path: 'wp-login.php', added: false }], editedSinceChange: [], renamedByChange: [] });
 });
 
 // Fresh edits and parked ones are one body of work as far as the ticket is
@@ -1001,7 +1027,7 @@ test('git:unsubmitted-work matches git:worktree-dirty on trunk (#239)', async (t
 
 	fs.writeFileSync(path.join(dir, 'wp-login.php'), '<?php // login\n// edited\n');
 	const wide = await main.invoke('git:unsubmitted-work', dir);
-	assert.deepEqual(wide, { ok: true, dirty: true, changedCount: 1, files: ['wp-login.php'] });
+	assert.deepEqual(wide, { ok: true, dirty: true, changedCount: 1, files: ['wp-login.php'], entries: [{ path: 'wp-login.php', added: false }], editedSinceChange: [], renamedByChange: [] });
 });
 
 // The count is the patch's count. A binary edit is named above the diff rather
@@ -1015,6 +1041,78 @@ test('git:unsubmitted-work counts what the patch would speak about (#239, #85)',
 	const wide = await main.invoke('git:unsubmitted-work', dir);
 	assert.equal(wide.changedCount, 2);
 	assert.ok(wide.files.includes('logo.png'), 'a binary change still counts — the patch names it');
+});
+
+// --- git:unsubmitted-work — "Changed files" (#669) --------------------------
+
+const { fingerprint } = require('../../src/change-fingerprint.cjs');
+
+// Each file says whether it is new, for the "new" mark under "Your changes".
+test('git:unsubmitted-work says which changed files are new (#669)', async (t) => {
+	const { dir, baseOid } = await parkedTicketRepo(t);
+	fs.writeFileSync(path.join(dir, 'new-helper.php'), '<?php // mine\n');
+	const main = parkedTicketMain(dir, baseOid);
+
+	const wide = await main.invoke('git:unsubmitted-work', dir);
+	assert.deepEqual(
+		[...wide.entries].sort((a, b) => a.path.localeCompare(b.path)),
+		[{ path: 'new-helper.php', added: true }, { path: 'wp-login.php', added: false }]
+	);
+});
+
+// A patch's files against what it wrote: the one changed since is edited, the
+// one left alone is not, whatever both look like to the unsubmitted list.
+test('git:unsubmitted-work names the applied patch\'s files changed since it was applied (#669)', async (t) => {
+	const { dir, baseOid } = await parkedTicketRepo(t);
+	fs.writeFileSync(path.join(dir, 'a.php'), '<?php // the patch wrote this\n');
+	fs.writeFileSync(path.join(dir, 'b.php'), '<?php // and this\n');
+	const fingerprints = {
+		'a.php': fingerprint(Buffer.from('<?php // the patch wrote this\n')),
+		'b.php': fingerprint(Buffer.from('<?php // and this\n'))
+	};
+	fs.writeFileSync(path.join(dir, 'b.php'), '<?php // and this, then mine\n');
+	const main = loadMain({ stubs: { ...silentLogging(), ...fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { tracTicket: 62281, branches: { 'ticket/62281': { tracTicket: 62281, baseOid, appliedPatch: { label: 'x.patch', files: ['a.php', 'b.php'], fingerprints } } } } }
+	}).stubs } });
+
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).editedSinceChange, ['b.php']);
+});
+
+// A patch applied before the app fingerprinted what it wrote, its text kept:
+// nothing says which of its files were edited, so each still changed may
+// have been, and the contributor keeps a way to discard or revert their own
+// edits without losing the patch.
+test('git:unsubmitted-work counts a kept patch\'s changed files as edited when it has no fingerprints (#669)', async (t) => {
+	const { dir, baseOid } = await parkedTicketRepo(t);
+	fs.writeFileSync(path.join(dir, 'a.php'), '<?php // the patch wrote this\n');
+	fs.writeFileSync(path.join(dir, 'b.php'), '<?php // and this, then mine\n');
+	const main = loadMain({ stubs: { ...silentLogging(), ...fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { tracTicket: 62281, branches: { 'ticket/62281': { tracTicket: 62281, baseOid, appliedPatch: { label: 'x.patch', files: ['a.php', 'b.php', 'gone.php'], text: 'x' } } } } }
+	}).stubs } });
+
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).editedSinceChange, ['a.php', 'b.php']);
+});
+
+// A pull request is the branch's base, so its files among the changes are the
+// contributor's edits.
+test('git:unsubmitted-work names the checked-out pull request\'s files edited since (#669)', async (t) => {
+	const dir = adoptedRepo(t, 'ipc-wiring-pr-edited-');
+	fs.writeFileSync(path.join(dir, 'wp-login.php'), '<?php // trunk\n');
+	fs.writeFileSync(path.join(dir, 'other.php'), '<?php // trunk\n');
+	commitFiles(dir, ['wp-login.php', 'other.php'], 'trunk snapshot');
+	gitOk(['checkout', '-b', 'pr/7', 'trunk'], dir);
+	fs.writeFileSync(path.join(dir, 'wp-login.php'), '<?php // pull request 7\n');
+	fs.writeFileSync(path.join(dir, 'other.php'), '<?php // pull request 7\n');
+	const headOid = commitFiles(dir, ['wp-login.php', 'other.php'], 'PR #7');
+	fs.writeFileSync(path.join(dir, 'wp-login.php'), '<?php // pull request 7, then mine\n');
+	const main = loadMain({ stubs: { ...silentLogging(), ...fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { currentBranch: 'pr/7', branches: { 'pr/7': { pullRequest: 7, headOid, baseOid: headOid, files: ['wp-login.php', 'other.php'] } } } }
+	}).stubs } });
+
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).editedSinceChange, ['wp-login.php']);
 });
 
 // What a discard leaves behind rides on its reply: on a ticket branch the
@@ -1040,7 +1138,7 @@ test('git:discard-changes reports the parked work that survives it (#239)', asyn
 	assert.equal(res.changedCount, 1);
 });
 
-// The submit modal's "Discard all changes" is the opposite promise (#270): it
+// "Discard your changes" in the submit modal is the opposite promise (#270): it
 // throws away the whole diff the modal shows — measured from the branch point,
 // so parked WIP included — by rewinding the branch ref to its base. The branch
 // survives and the ticket stays linked; only its work is gone, so the reply is
@@ -1066,6 +1164,465 @@ test('git:discard-to-base rewinds the branch to its base, parked work included (
 		'still on the ticket branch — the ticket stays linked'
 	);
 	assert.equal(res.dirty, false, 'nothing survives, so the note goes clean');
+	assert.equal(res.changedCount, 0);
+});
+
+// "Discard your changes" keeps the applied patch (#669): the ticket goes back
+// to its base and the patch is put back from its stored text, so the
+// contributor's edits go and the patch's own stay. A ticket with a patch on
+// it, as the apply leaves it: the patch's change uncommitted, its record on
+// the branch.
+const KEPT_PATCH = [
+	'diff --git a/src/a.php b/src/a.php',
+	'--- a/src/a.php',
+	'+++ b/src/a.php',
+	'@@ -1 +1,2 @@',
+	' <?php // base',
+	'+// the patch',
+	''
+].join('\n');
+
+function patchedTicket(t, { text = KEPT_PATCH } = {}) {
+	const dir = initRepo(tempDir(t, 'ipc-wiring-discard-keep-'));
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // base\n');
+	const baseOid = commitFiles(dir, ['src/a.php'], 'trunk snapshot');
+	gitOk(['checkout', '-b', 'ticket/62281', 'trunk'], dir);
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // base\n// the patch\n');
+	const appliedPatch = { label: 'x.diff', files: ['src/a.php'], text, fingerprints: { 'src/a.php': fingerprint(Buffer.from('<?php // base\n// the patch\n')) } };
+	const settings = fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { tracTicket: 62281, branches: { 'ticket/62281': { tracTicket: 62281, baseOid, appliedPatch } } } }
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+	const recorded = () => settings.values.siteMeta[dir].branches['ticket/62281'].appliedPatch;
+	return { dir, baseOid, main, recorded };
+}
+
+// Edits on top of the patch's file and a new file of the contributor's own.
+function editOnTop(dir) {
+	fs.appendFileSync(path.join(dir, 'src', 'a.php'), '// mine\n');
+	fs.writeFileSync(path.join(dir, 'src', 'mine.php'), '<?php // mine\n');
+}
+
+test('git:discard-to-base keeping the change puts the patch back without the contributor\'s edits (#669)', async (t) => {
+	const { dir, main, recorded } = patchedTicket(t);
+	editOnTop(dir);
+
+	const res = await main.invoke('git:discard-to-base', dir, { keepChange: true });
+
+	assert.equal(res.ok, true);
+	assert.equal(res.keptPatch, 'x.diff');
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n// the patch\n', 'the patch\'s file is as the patch left it');
+	assert.equal(fs.existsSync(path.join(dir, 'src', 'mine.php')), false, 'the contributor\'s new file is gone');
+	assert.equal(recorded().text, KEPT_PATCH, 'the record stays, so Revert this patch still works');
+	assert.equal(res.changedCount, 1, 'the patch\'s file is still a change on the branch');
+});
+
+// A patch too large to keep, or one whose text a move onto trunk dropped,
+// cannot be put back: it goes with the edits, as the dialog said it would.
+test('git:discard-to-base keeping the change removes a patch it has no text for (#669)', async (t) => {
+	const { dir, main, recorded } = patchedTicket(t, { text: null });
+	editOnTop(dir);
+
+	const res = await main.invoke('git:discard-to-base', dir, { keepChange: true });
+
+	assert.equal(res.ok, true);
+	assert.equal(res.keptPatch, undefined);
+	assert.equal(res.removedPatch, 'x.diff');
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n');
+	assert.equal(recorded(), null);
+});
+
+// The escape hatch, "Discard this ticket to its base", asks for no such thing:
+// the patch is what it exists to remove.
+test('git:discard-to-base without keeping the change removes the patch too (#669)', async (t) => {
+	const { dir, main, recorded } = patchedTicket(t);
+	editOnTop(dir);
+
+	const res = await main.invoke('git:discard-to-base', dir);
+
+	assert.equal(res.ok, true);
+	assert.equal(res.keptPatch, undefined);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n');
+	assert.equal(recorded(), null);
+});
+
+// The base has not moved since the patch went on, so this should not happen;
+// if it does, the edits are already gone and the record must not claim a
+// patch the checkout no longer has.
+test('git:discard-to-base says so when the patch could not be put back (#669)', async (t) => {
+	const { dir, main, recorded } = patchedTicket(t, { text: KEPT_PATCH.replace('<?php // base', '<?php // elsewhere') });
+	editOnTop(dir);
+
+	const res = await main.invoke('git:discard-to-base', dir, { keepChange: true });
+
+	assert.equal(res.ok, true);
+	assert.equal(res.patchLost, true);
+	assert.equal(res.removedPatch, 'x.diff');
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n');
+	assert.equal(recorded(), null);
+});
+
+// A patch applied over edits the contributor already had is fingerprinted with
+// those edits in it. Put back onto the bare base, the file no longer matches,
+// so the discard has to fingerprint it again or the list would mark it "also
+// edited" over a file nobody touched since.
+test('git:discard-to-base fingerprints the patch again once it is put back (#669)', async (t) => {
+	const BASE = '<?php // base\n// 2\n// 3\n// 4\n// 5\n// tail\n';
+	const PATCHED = '<?php // base\n// the patch\n// 2\n// 3\n// 4\n// 5\n// tail\n';
+	const text = [
+		'diff --git a/src/a.php b/src/a.php',
+		'--- a/src/a.php',
+		'+++ b/src/a.php',
+		'@@ -1,4 +1,5 @@',
+		' <?php // base',
+		'+// the patch',
+		' // 2',
+		' // 3',
+		' // 4',
+		''
+	].join('\n');
+	const dir = initRepo(tempDir(t, 'ipc-wiring-discard-refingerprint-'));
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), BASE);
+	const baseOid = commitFiles(dir, ['src/a.php'], 'trunk snapshot');
+	gitOk(['checkout', '-b', 'ticket/62281', 'trunk'], dir);
+	// The edit came first, then the patch on top of it.
+	const withEdit = PATCHED.replace('// tail', '// tail, mine');
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), withEdit);
+	const appliedPatch = { label: 'x.diff', appliedAt: '2026-10-14T00:00:00.000Z', files: ['src/a.php'], text, fingerprints: { 'src/a.php': fingerprint(Buffer.from(withEdit)) } };
+	const settings = fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { tracTicket: 62281, branches: { 'ticket/62281': { tracTicket: 62281, baseOid, appliedPatch } } } }
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+
+	const res = await main.invoke('git:discard-to-base', dir, { keepChange: true });
+
+	assert.equal(res.keptPatch, 'x.diff');
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), PATCHED);
+	const recorded = settings.values.siteMeta[dir].branches['ticket/62281'].appliedPatch;
+	assert.equal(recorded.fingerprints['src/a.php'], fingerprint(Buffer.from(PATCHED)));
+	assert.equal(recorded.appliedAt, '2026-10-14T00:00:00.000Z', 'the rest of the record is kept');
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).editedSinceChange, []);
+});
+
+// A pull request is its branch's base, so the rewind alone keeps it.
+test('git:discard-to-base keeping the change keeps a checked-out pull request (#669)', async (t) => {
+	const dir = initRepo(tempDir(t, 'ipc-wiring-discard-keep-pr-'));
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // base\n');
+	commitFiles(dir, ['src/a.php'], 'trunk snapshot');
+	gitOk(['checkout', '-b', 'pr/7', 'trunk'], dir);
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // the pull request\n');
+	const headOid = commitFiles(dir, ['src/a.php'], 'the pull request');
+	const settings = fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { branches: { 'pr/7': { pullRequest: 7, headOid, baseOid: headOid, files: ['src/a.php'] } } } }
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+	editOnTop(dir);
+
+	const res = await main.invoke('git:discard-to-base', dir, { keepChange: true });
+
+	assert.equal(res.ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // the pull request\n');
+	assert.equal(fs.existsSync(path.join(dir, 'src', 'mine.php')), false);
+	assert.equal(revParse(dir, 'HEAD'), headOid);
+	assert.equal(res.changedCount, 0);
+});
+
+test('git:discard-to-base keeps a patch applied on trunk too (#669)', async (t) => {
+	const dir = initRepo(tempDir(t, 'ipc-wiring-discard-keep-trunk-'));
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // base\n');
+	commitFiles(dir, ['src/a.php'], 'trunk snapshot');
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // base\n// the patch\n');
+	const settings = fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { appliedPatch: { label: 'x.diff', files: ['src/a.php'], text: KEPT_PATCH } } }
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+	editOnTop(dir);
+
+	const res = await main.invoke('git:discard-to-base', dir, { keepChange: true });
+
+	assert.equal(res.ok, true);
+	assert.equal(res.keptPatch, 'x.diff');
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n// the patch\n');
+	assert.equal(fs.existsSync(path.join(dir, 'src', 'mine.php')), false);
+	assert.equal(settings.values.siteMeta[dir].appliedPatch.text, KEPT_PATCH);
+});
+
+// One file of the contributor's put back as "Discard your changes" would
+// leave it (#669): a file of their own goes back to the base, or goes if they
+// created it; the applied patch's or pull request's own file goes back to
+// what that change wrote. Only files the contributor changed.
+test('git:revert-file removes a file the contributor created (#669)', async (t) => {
+	const { dir, main } = patchedTicket(t);
+	fs.writeFileSync(path.join(dir, 'src', 'mine.php'), '<?php // mine\n');
+
+	const res = await main.invoke('git:revert-file', dir, 'src/mine.php');
+
+	assert.equal(res.ok, true);
+	assert.equal(fs.existsSync(path.join(dir, 'src', 'mine.php')), false);
+	assert.equal(res.changedCount, 1, 'the patch\'s file is left');
+});
+
+test('git:revert-file puts a file of the contributor\'s back as the base had it, parked or deleted (#669)', async (t) => {
+	const dir = initRepo(tempDir(t, 'ipc-wiring-revert-file-'));
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'b.php'), '<?php // b\n');
+	fs.writeFileSync(path.join(dir, 'src', 'c.php'), '<?php // c\n');
+	const baseOid = commitFiles(dir, ['src/b.php', 'src/c.php'], 'trunk snapshot');
+	gitOk(['checkout', '-b', 'ticket/62281', 'trunk'], dir);
+	fs.writeFileSync(path.join(dir, 'src', 'b.php'), '<?php // b, parked\n');
+	commitFiles(dir, ['src/b.php'], 'Work in progress (WordPress Contributor Toolkit)');
+	fs.rmSync(path.join(dir, 'src', 'c.php'));
+	const main = parkedTicketMain(dir, baseOid);
+
+	assert.equal((await main.invoke('git:revert-file', dir, 'src/b.php')).ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'b.php'), 'utf8'), '<?php // b\n', 'the base\'s, not the parked commit\'s');
+	const res = await main.invoke('git:revert-file', dir, 'src/c.php');
+	assert.equal(res.ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'c.php'), 'utf8'), '<?php // c\n', 'a deletion undone');
+	assert.equal(res.changedCount, 0);
+});
+
+test('git:revert-file puts an edited patch file back as the patch left it (#669)', async (t) => {
+	const { dir, main, recorded } = patchedTicket(t);
+	fs.appendFileSync(path.join(dir, 'src', 'a.php'), '// mine\n');
+
+	const res = await main.invoke('git:revert-file', dir, 'src/a.php');
+
+	assert.equal(res.ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n// the patch\n');
+	assert.equal(recorded().text, KEPT_PATCH, 'the patch stays applied');
+	assert.equal(recorded().fingerprints['src/a.php'], fingerprint(Buffer.from('<?php // base\n// the patch\n')));
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).editedSinceChange, []);
+});
+
+test('git:revert-file refuses a patch file the contributor has not edited, or one it has no text for (#669)', async (t) => {
+	const untouched = patchedTicket(t);
+	const res = await untouched.main.invoke('git:revert-file', untouched.dir, 'src/a.php');
+	assert.equal(res.ok, false);
+	assert.equal(res.code, 'not-yours');
+	assert.equal(fs.readFileSync(path.join(untouched.dir, 'src', 'a.php'), 'utf8'), '<?php // base\n// the patch\n');
+
+	const textless = patchedTicket(t, { text: null });
+	fs.appendFileSync(path.join(textless.dir, 'src', 'a.php'), '// mine\n');
+	const refused = await textless.main.invoke('git:revert-file', textless.dir, 'src/a.php');
+	assert.equal(refused.ok, false);
+	assert.equal(refused.code, 'no-patch-text');
+	assert.match(fs.readFileSync(path.join(textless.dir, 'src', 'a.php'), 'utf8'), /mine/, 'nothing was touched');
+});
+
+test('git:revert-file refuses a path that is not one of the changes (#669)', async (t) => {
+	const { dir, main } = patchedTicket(t);
+	for (const relPath of ['src/nothing.php', '../outside.php', '']) {
+		const res = await main.invoke('git:revert-file', dir, relPath);
+		assert.equal(res.ok, false, relPath);
+		assert.equal(res.code, 'unchanged', relPath);
+	}
+});
+
+// A ticket with a patch on it, as the apply leaves it, from the base's files,
+// the worktree's (null to remove one), and the patch's record. Fingerprints
+// default to what the patch wrote: each record file as it is on disk now.
+function patchSite(t, { base, worktree, text, files, fingerprints = null, getStoreHook = null }) {
+	const dir = initRepo(tempDir(t, 'ipc-wiring-revert-patch-'));
+	for (const [rel, content] of Object.entries(base)) {
+		fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+		fs.writeFileSync(path.join(dir, rel), content);
+	}
+	const baseOid = commitFiles(dir, Object.keys(base), 'trunk snapshot');
+	gitOk(['checkout', '-b', 'ticket/62281', 'trunk'], dir);
+	for (const [rel, content] of Object.entries(worktree)) {
+		if (content === null) fs.rmSync(path.join(dir, rel), { force: true });
+		else {
+			fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+			fs.writeFileSync(path.join(dir, rel), content);
+		}
+	}
+	const recorded = fingerprints || Object.fromEntries(files.map((rel) => {
+		const abs = path.join(dir, rel);
+		return [rel, fingerprint(fs.existsSync(abs) ? fs.readFileSync(abs) : null)];
+	}));
+	const appliedPatch = { label: 'x.diff', appliedAt: '2026-10-14T00:00:00.000Z', files, text, fingerprints: recorded };
+	const settings = fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { tracTicket: 62281, branches: { 'ticket/62281': { tracTicket: 62281, baseOid, appliedPatch } } } }
+	});
+	const stubs = getStoreHook
+		? { './settings-store': { ...settings.stubs['./settings-store'], getStore: async () => { getStoreHook(settings, dir); return settings.stubs['./settings-store'].getStore(); } } }
+		: settings.stubs;
+	const main = loadMain({ stubs: { ...silentLogging(), ...stubs } });
+	const record = () => settings.values.siteMeta[dir].branches['ticket/62281'].appliedPatch;
+	return { dir, main, record };
+}
+
+const ADD_NEW = [
+	'diff --git a/src/new.php b/src/new.php',
+	'new file mode 100644',
+	'--- /dev/null',
+	'+++ b/src/new.php',
+	'@@ -0,0 +1 @@',
+	'+<?php // new',
+	''
+].join('\n');
+
+const DELETE_GONE = [
+	'diff --git a/src/gone.php b/src/gone.php',
+	'deleted file mode 100644',
+	'--- a/src/gone.php',
+	'+++ /dev/null',
+	'@@ -1 +0,0 @@',
+	'-<?php // gone',
+	''
+].join('\n');
+
+// A part of the patch that will not go back on the base, because it was
+// written against an edit the contributor had made first: the file is left
+// exactly as it was, edits and all.
+test('git:revert-file leaves the file as it was when its part of the patch will not go back on (#669)', async (t) => {
+	const text = [
+		'diff --git a/src/a.php b/src/a.php',
+		'--- a/src/a.php',
+		'+++ b/src/a.php',
+		'@@ -1 +1,2 @@',
+		' <?php // mine',
+		'+// the patch',
+		''
+	].join('\n');
+	const { dir, main } = patchSite(t, {
+		base: { 'src/a.php': '<?php // base\n' },
+		worktree: { 'src/a.php': '<?php // mine\n// the patch\n' },
+		text,
+		files: ['src/a.php']
+	});
+	fs.appendFileSync(path.join(dir, 'src', 'a.php'), '// more\n');
+
+	const res = await main.invoke('git:revert-file', dir, 'src/a.php');
+
+	assert.equal(res.ok, false);
+	assert.equal(res.code, 'failed');
+	assert.match(res.error, /left as it was/);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // mine\n// the patch\n// more\n');
+});
+
+// A record from before fingerprints is given one for each of its files: the
+// reverted one is as the patch left it and no longer marked, and the others,
+// edited or not, stay marked and revertable.
+test('git:revert-file on a kept patch with no fingerprints unmarks that file and leaves the others revertable (#669)', async (t) => {
+	const { dir, main, record } = patchSite(t, {
+		base: { 'src/a.php': '<?php // base\n' },
+		worktree: { 'src/a.php': '<?php // base\n// the patch\n// mine\n', 'src/new.php': '<?php // new\n// mine\n' },
+		text: `${KEPT_PATCH}${ADD_NEW}`,
+		files: ['src/a.php', 'src/new.php']
+	});
+	delete record().fingerprints;
+
+	assert.equal((await main.invoke('git:revert-file', dir, 'src/a.php')).ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // base\n// the patch\n');
+	assert.deepEqual(record().fingerprints, { 'src/a.php': fingerprint(Buffer.from('<?php // base\n// the patch\n')), 'src/new.php': '' });
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).editedSinceChange, ['src/new.php']);
+	assert.equal((await main.invoke('git:revert-file', dir, 'src/new.php')).ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'new.php'), 'utf8'), '<?php // new\n');
+});
+
+test('git:revert-file puts back a file the patch created, edited or deleted since (#669)', async (t) => {
+	const edited = patchSite(t, { base: { 'src/a.php': '<?php // a\n' }, worktree: { 'src/new.php': '<?php // new\n' }, text: ADD_NEW, files: ['src/new.php'] });
+	fs.appendFileSync(path.join(edited.dir, 'src', 'new.php'), '// mine\n');
+	assert.equal((await edited.main.invoke('git:revert-file', edited.dir, 'src/new.php')).ok, true);
+	assert.equal(fs.readFileSync(path.join(edited.dir, 'src', 'new.php'), 'utf8'), '<?php // new\n');
+
+	// Deleted since: the base has no such file and neither has the worktree,
+	// so the walk does not name it; the list marks it, and so does this.
+	const deleted = patchSite(t, { base: { 'src/a.php': '<?php // a\n' }, worktree: { 'src/new.php': '<?php // new\n' }, text: ADD_NEW, files: ['src/new.php'] });
+	fs.rmSync(path.join(deleted.dir, 'src', 'new.php'));
+	assert.deepEqual((await deleted.main.invoke('git:unsubmitted-work', deleted.dir)).editedSinceChange, ['src/new.php']);
+	assert.equal((await deleted.main.invoke('git:revert-file', deleted.dir, 'src/new.php')).ok, true);
+	assert.equal(fs.readFileSync(path.join(deleted.dir, 'src', 'new.php'), 'utf8'), '<?php // new\n');
+});
+
+test('git:revert-file deletes again a file the patch deleted and the contributor put back (#669)', async (t) => {
+	const { dir, main, record } = patchSite(t, { base: { 'src/gone.php': '<?php // gone\n' }, worktree: { 'src/gone.php': null }, text: DELETE_GONE, files: ['src/gone.php'] });
+	fs.writeFileSync(path.join(dir, 'src', 'gone.php'), '<?php // gone\n');
+
+	const res = await main.invoke('git:revert-file', dir, 'src/gone.php');
+
+	assert.equal(res.ok, true);
+	assert.equal(fs.existsSync(path.join(dir, 'src', 'gone.php')), false);
+	assert.equal(record().fingerprints['src/gone.php'], null);
+});
+
+test('git:revert-file refuses either end of a renamed file, and says which paths those are (#669)', async (t) => {
+	const text = [
+		'diff --git a/src/a.php b/src/b.php',
+		'similarity index 100%',
+		'rename from src/a.php',
+		'rename to src/b.php',
+		''
+	].join('\n');
+	const { dir, main } = patchSite(t, { base: { 'src/a.php': '<?php // a\n' }, worktree: { 'src/a.php': null, 'src/b.php': '<?php // a\n' }, text, files: ['src/b.php'] });
+	fs.appendFileSync(path.join(dir, 'src', 'b.php'), '// mine\n');
+
+	assert.deepEqual((await main.invoke('git:unsubmitted-work', dir)).renamedByChange, ['src/a.php', 'src/b.php']);
+	for (const relPath of ['src/a.php', 'src/b.php']) {
+		const res = await main.invoke('git:revert-file', dir, relPath);
+		assert.equal(res.code, 'renamed', relPath);
+	}
+	assert.equal(fs.existsSync(path.join(dir, 'src', 'a.php')), false, 'nothing was touched');
+	assert.match(fs.readFileSync(path.join(dir, 'src', 'b.php'), 'utf8'), /mine/);
+});
+
+// The record is replaced between the handler's read and its write: the
+// fingerprint belongs to the old record and must not land on the new one.
+test('git:revert-file does not write a fingerprint over a record replaced while it ran (#669, #172)', async (t) => {
+	let replaced = false;
+	const { dir, main, record } = patchSite(t, {
+		base: { 'src/a.php': '<?php // base\n' },
+		worktree: { 'src/a.php': '<?php // base\n// the patch\n' },
+		text: KEPT_PATCH,
+		files: ['src/a.php'],
+		getStoreHook: (settings, siteDir) => {
+			if (replaced) return;
+			if (fs.readFileSync(path.join(siteDir, 'src', 'a.php'), 'utf8') !== '<?php // base\n// the patch\n') return;
+			if (!settings.values.siteMeta[siteDir].branches['ticket/62281'].appliedPatch.fingerprints['src/a.php']) return;
+			const fresh = { label: 'other.diff', appliedAt: '2026-10-15T00:00:00.000Z', files: ['src/a.php'], text: KEPT_PATCH, fingerprints: { 'src/a.php': 'other' } };
+			settings.values.siteMeta[siteDir].branches['ticket/62281'].appliedPatch = fresh;
+			replaced = true;
+		}
+	});
+	fs.appendFileSync(path.join(dir, 'src', 'a.php'), '// mine\n');
+
+	assert.equal((await main.invoke('git:revert-file', dir, 'src/a.php')).ok, true);
+
+	assert.equal(replaced, true, 'the record was replaced mid-flight');
+	assert.equal(record().label, 'other.diff');
+	assert.equal(record().fingerprints['src/a.php'], 'other');
+});
+
+test('git:revert-file puts an edited pull request file back as the pull request has it (#669)', async (t) => {
+	const dir = initRepo(tempDir(t, 'ipc-wiring-revert-pr-'));
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // base\n');
+	commitFiles(dir, ['src/a.php'], 'trunk snapshot');
+	gitOk(['checkout', '-b', 'pr/7', 'trunk'], dir);
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // the pull request\n');
+	const headOid = commitFiles(dir, ['src/a.php'], 'the pull request');
+	const settings = fakeSettingsStore({
+		sites: [dir],
+		siteMeta: { [dir]: { branches: { 'pr/7': { pullRequest: 7, headOid, baseOid: headOid, files: ['src/a.php'] } } } }
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+	fs.appendFileSync(path.join(dir, 'src', 'a.php'), '// mine\n');
+
+	const res = await main.invoke('git:revert-file', dir, 'src/a.php');
+
+	assert.equal(res.ok, true);
+	assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.php'), 'utf8'), '<?php // the pull request\n');
 	assert.equal(res.changedCount, 0);
 });
 
@@ -1126,6 +1683,39 @@ test('git:update-trunk drops the applied-patch record when it fails after the ch
 	assert.equal(done.stage, 'checkout');
 	assert.equal(settings.values.siteMeta['/sites/wp'].updateIncomplete, true);
 	assert.equal(settings.values.siteMeta['/sites/wp'].appliedPatch, null);
+});
+
+// The flag and the clear are one change, so one write (#474). Split, a quit
+// between them stores the flag beside a record for a patch the reset already
+// took off disk.
+test('git:update-trunk stores the incomplete flag and the cleared record in one write', async () => {
+	const updateToLatestTrunk = spy(async () => {
+		const e = new Error('worktree write failed');
+		e.stage = 'checkout';
+		e.worktreeReset = true;
+		throw e;
+	});
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp'],
+		siteMeta: { '/sites/wp': { appliedPatch: { label: 'PR #8913', text: 'STORED' } } }
+	});
+	const stored = [];
+	const store = await settings.stubs['./settings-store'].getStore();
+	const set = store.set;
+	store.set = (key, value) => {
+		if (key === 'siteMeta') stored.push(structuredClone(value['/sites/wp']));
+		set(key, value);
+	};
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trunk-update': { updateToLatestTrunk } } });
+
+	const event = createIpcEvent();
+	const { updateId } = await main.invokeWith('git:update-trunk', event, '/sites/wp');
+	await waitForDone(event, 'git:update-trunk:done', 'updateId', updateId);
+
+	const split = stored.filter((m) => m.updateIncomplete && m.appliedPatch);
+	assert.deepEqual(split, [], 'no stored state has the flag beside the old record');
+	assert.equal(stored.at(-1).updateIncomplete, true);
+	assert.equal(stored.at(-1).appliedPatch, null);
 });
 
 // The stage is coarser than the reset: it is set before the index walk and the
@@ -1298,6 +1888,80 @@ test('git:get-patch excludes local coding-agent directories from a managed site 
 	);
 });
 
+// A site seeded before #737 already has the agent block, which is written only
+// once, so the editor folders have to arrive in a block of their own.
+test('site:status excludes editor folders from a site seeded before they were added (issue #737)', async (t) => {
+	const dir = adoptedRepo(t, 'ipc-wiring-editor-exclude-');
+	fs.writeFileSync(path.join(dir, 'README.md'), 'managed wordpress-develop site\n');
+	commitFiles(dir, ['README.md'], 'init');
+	fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), '# WordPress Contributor Toolkit local excludes\n/.claude/\n');
+
+	const editorArtifacts = [
+		'.idea/workspace.xml',
+		'.vscode/settings.json',
+		'.vs/slnx.sqlite',
+		'.fleet/settings.json',
+		'.zed/settings.json',
+		'.nova/Configuration.json'
+	];
+	for (const filepath of editorArtifacts) {
+		fs.mkdirSync(path.dirname(path.join(dir, filepath)), { recursive: true });
+		fs.writeFileSync(path.join(dir, filepath), 'local editor configuration\n');
+	}
+	fs.appendFileSync(path.join(dir, 'README.md'), 'real contributor edit\n');
+
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: {} } }).stubs
+		}
+	});
+	await main.invoke('site:status', dir);
+	const result = await main.invoke('git:get-patch', dir);
+
+	assert.equal(result.ok, true);
+	assert.match(result.patch, /README\.md/, 'the contributor\'s WordPress change stays visible');
+	for (const filepath of editorArtifacts) {
+		assert.doesNotMatch(result.patch, new RegExp(filepath.split('/')[0].replace('.', '\\.') + '/'));
+	}
+
+	await main.invoke('site:status', dir);
+	const exclude = fs.readFileSync(path.join(dir, '.git', 'info', 'exclude'), 'utf8');
+	assert.equal(exclude.split('# WordPress Contributor Toolkit editor folders').length - 1, 1, 'the editor block is added only once');
+	assert.equal(exclude.split('# WordPress Contributor Toolkit local excludes').length - 1, 1, 'the agent block is not written again');
+});
+
+// The Xdebug setup for Sublime Text asks for a .sublime-project in the site's
+// folder (#758). A site seeded before then has the editor block, written only
+// once, so the project file arrives in a block of its own.
+test('site:status excludes a Sublime Text project from a site seeded before it was added (issue #758)', async (t) => {
+	const dir = adoptedRepo(t, 'ipc-wiring-sublime-exclude-');
+	fs.writeFileSync(path.join(dir, 'README.md'), 'managed wordpress-develop site\n');
+	commitFiles(dir, ['README.md'], 'init');
+	fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), '# WordPress Contributor Toolkit local excludes\n/.claude/\n# WordPress Contributor Toolkit editor folders\n/.vscode/\n');
+	fs.writeFileSync(path.join(dir, 'wordpress.sublime-project'), '{}\n');
+	fs.writeFileSync(path.join(dir, 'wordpress.sublime-workspace'), '{}\n');
+	fs.appendFileSync(path.join(dir, 'README.md'), 'real contributor edit\n');
+
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: {} } }).stubs
+		}
+	});
+	await main.invoke('site:status', dir);
+	const result = await main.invoke('git:get-patch', dir);
+
+	assert.equal(result.ok, true);
+	assert.match(result.patch, /README\.md/, 'the contributor\'s WordPress change stays visible');
+	assert.doesNotMatch(result.patch, /sublime-project/);
+	assert.doesNotMatch(result.patch, /sublime-workspace/);
+
+	await main.invoke('site:status', dir);
+	const exclude = fs.readFileSync(path.join(dir, '.git', 'info', 'exclude'), 'utf8');
+	assert.equal(exclude.split('# WordPress Contributor Toolkit Sublime Text').length - 1, 1, 'the Sublime Text block is added only once');
+});
+
 // --- what the patch says about deletions, additions and binaries (#85) ---
 
 // A repository with a committed base, for the generation tests below. Returns
@@ -1316,8 +1980,12 @@ async function patchRepo(t, files) {
 	return dir;
 }
 
+// With an empty store of its own: `git:unsubmitted-work` reads the branch's
+// record since #669, to compare with the applied change, and the real store
+// would load the real electron package. Nothing here is registered, which is
+// what these tests have always run with.
 function patchMain() {
-	return loadMain({ stubs: { ...silentLogging() } });
+	return loadMain({ stubs: { ...silentLogging(), ...fakeSettingsStore().stubs } });
 }
 
 // The patch is what a contributor hands over, so a change it does not mention
@@ -2006,7 +2674,7 @@ test('settings:set asks the disk whether the folder is there', async (t) => {
 	const settings = fakeSettingsStore();
 	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
 
-	assert.deepEqual(await main.invoke('settings:set', 'newSiteLocation', folder), { ok: true, settings: { locale: null, phpVersion: '8.3', wpDebug: true, scriptDebug: true, autoStartServer: false, autoStartWatch: false, quitBehavior: 'stop', theme: 'system', customBackground: '#fcfcfc', customPrimary: '#3858e9', newSiteLocation: folder } });
+	assert.deepEqual(await main.invoke('settings:set', 'newSiteLocation', folder), { ok: true, settings: { locale: null, phpVersion: '8.3', wpDebug: true, scriptDebug: true, xdebug: false, autoStartServer: false, autoStartWatch: false, quitBehavior: 'stop', theme: 'system', customBackground: '#fcfcfc', customPrimary: '#3858e9', newSiteLocation: folder, editor: null } });
 	const gone = await main.invoke('settings:set', 'newSiteLocation', path.join(folder, 'gone'));
 	assert.equal(gone.ok, false);
 	assert.equal(settings.values.preferences.newSiteLocation, folder);
@@ -2021,10 +2689,22 @@ test('settings:set refuses a key that is not a setting without writing, whatever
 	const settings = fakeSettingsStore({ preferences: { wporgHandle: 'janedoe' } });
 	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
 
-	assert.equal((await main.invoke('settings:set', 'editor', folder)).ok, false);
+	assert.equal((await main.invoke('settings:set', 'terminal', folder)).ok, false);
 	assert.equal((await main.invoke('settings:set', '__proto__', folder)).ok, false);
 	assert.equal((await main.invoke('settings:set', 'newSiteLocation', 'sites')).ok, false, 'a path that is not a full one');
 	assert.deepEqual(settings.values.preferences, { wporgHandle: 'janedoe' });
+});
+
+// The editor a changed file opens in (#738) is one of the editors the
+// detection table has for this platform, kept by its id.
+test('settings:set keeps an editor the table has, and refuses one it does not (#738)', async () => {
+	const settings = fakeSettingsStore();
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+
+	assert.equal((await main.invoke('settings:set', 'editor', 'cursor')).settings.editor, 'cursor');
+	assert.equal((await main.invoke('settings:set', 'editor', 'notepad')).ok, false);
+	assert.equal(settings.values.preferences.editor, 'cursor');
+	assert.equal((await main.invoke('settings:set', 'editor', null)).settings.editor, null);
 });
 
 // The theme (#560) is Electron's to apply: main gives it `nativeTheme`, and
@@ -2084,7 +2764,7 @@ test('settings:set gives Electron a custom theme\'s scheme, and paints the windo
 	await menuBuilt(custom);
 	assert.equal(custom.windows[0].options.backgroundColor, '#102030', 'the main window is made in the custom background');
 	await custom.invoke('trac:list-attachments', '/sites/wp');
-	assert.deepEqual(openAndScrape.calls, [[49661, { backgroundColor: '#102030' }]], 'the Trac window is opened in it');
+	assert.deepEqual(openAndScrape.calls, [[49661, { backgroundColor: '#102030', hidden: false }]], 'the Trac window is opened in it');
 });
 
 test('the ready path gives Electron the stored theme before the window is made, and makes the window in it (#560)', async () => {
@@ -2184,6 +2864,32 @@ test('the menu\'s Settings… opens the dialog in the main window, listed first 
 	assert.deepEqual(mainWindow.sent, [{ channel: 'settings:open', payload: undefined }]);
 	assert.deepEqual(trac.sent, []);
 	assert.deepEqual(brought, ['restore', 'show', 'focus']);
+});
+
+// A hidden e2e run (TOOLKIT_HIDE_WINDOWS, TESTING.md) must not take the screen or
+// the focus from whoever is at the machine. Each path below would: the window
+// made visible, Settings… and a second instance bringing it forward, and Trac's
+// check showing its own window. What they do for the page still happens.
+test('a hidden e2e run makes the window hidden and brings nothing forward: not Settings…, not a second instance, not the Trac window', async (t) => {
+	const dir = await fixtureRepo(t);
+	const openAndScrape = spy(async () => ({ status: 'ok', items: [] }));
+	const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: { tracTicket: 49661 } } });
+	const main = loadHiddenMain({ ready: true, stubs: { ...silentLogging(), ...settings.stubs, './i18n.cjs': { resolveCatalog: async () => null }, './trac-view': { openAndScrape, fetchAttachment: async () => ({}) } } });
+	const settingsItem = await menuBuilt(main);
+	const [mainWindow] = main.windows;
+	assert.equal(mainWindow.options.show, false);
+	assert.equal(mainWindow.options.webPreferences.backgroundThrottling, false, 'a page nobody can see is not slowed down');
+	const brought = [];
+	mainWindow.show = () => brought.push('show');
+	mainWindow.focus = () => brought.push('focus');
+
+	settingsItem.click();
+	await main.emitAppEvent('second-instance', {}, ['C:\\app.exe']);
+
+	assert.deepEqual(brought, []);
+	assert.deepEqual(mainWindow.sent, [{ channel: 'settings:open', payload: undefined }], 'Settings… still opens the dialog');
+	await main.invoke('trac:list-attachments', dir);
+	assert.equal(openAndScrape.calls[0][1].hidden, true);
 });
 
 test('the menu\'s Settings… with the main window closed opens one and sends nothing into it (#559)', async () => {
@@ -2624,6 +3330,8 @@ test('a runner that exited but never closed is let go after a grace, with npm\'s
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			// A build's done writes buildFailed to the store first (#503).
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./kill-tree': { killTreeByPid }
 		}
@@ -2657,6 +3365,8 @@ test('a runner that exited but never closed is let go after a grace, with npm\'s
 	assert.ok(!event.sent.some((m) => m.channel === 'npm:run-script:done'), 'done is the close handler\'s to send');
 	// Node emits close with the stored exit code once the destroyed pipes shut.
 	child.emit('close', 1, null);
+	// The build's done follows a store write.
+	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:done').map((m) => m.payload), [{ runId, code: 1 }]);
 });
 
@@ -2666,6 +3376,8 @@ test('a runner whose close follows its exit inside the grace is left alone', asy
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			// A build's done writes buildFailed to the store first (#503).
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./kill-tree': { killTreeByPid }
 		}
@@ -2681,6 +3393,8 @@ test('a runner whose close follows its exit inside the grace is left alone', asy
 
 	assert.deepEqual(killTreeByPid.calls, [], 'a tree that closed has nothing left to force, and its pid may be reissued');
 	assert.deepEqual(child.stdout.destroy.calls, []);
+	// The build's done follows a store write.
+	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:done').map((m) => m.payload), [{ runId, code: 0 }]);
 });
 
@@ -2711,6 +3425,61 @@ test('an install that exited but never closed is let go the same way', async (t)
 	assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:install:done').map((m) => m.payload), [{ installId, code: 1 }]);
 });
 
+// The build's counterpart to installFailed (#503). build/'s marker file is
+// written part-way through a build, so after a restart a build that failed
+// late read as complete: its outcome has to outlive the session.
+test('a build\'s outcome is recorded before its done event', async () => {
+	const cp = stubbedSpawn();
+	const settings = fakeSettingsStore({ sites: ['/sites/wp'], siteMeta: { '/sites/wp': { initialized: true } } });
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...settings.stubs, 'child_process': { spawn: cp.spawn } }
+	});
+	const ends = async (name, code) => {
+		const event = createIpcEvent();
+		const { runId } = await main.invokeWith('npm:run-script', event, '/sites/wp', name);
+		const child = cp.children[cp.children.length - 1];
+		let recorded;
+		event.sender.send = ((send) => (channel, payload) => {
+			if (channel === 'npm:run-script:done') recorded = settings.values.siteMeta['/sites/wp'].buildFailed;
+			send(channel, payload);
+		})(event.sender.send);
+		child.emit('exit', code, null);
+		child.emit('close', code, null);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:done').map((m) => m.payload), [{ runId, code }]);
+		return recorded;
+	};
+
+	assert.equal(await ends('build', 1), true, 'recorded before the renderer is told, so its status reload sees it');
+	// Any other script says nothing about build/.
+	await ends('lint', 0);
+	assert.equal(settings.values.siteMeta['/sites/wp'].buildFailed, true);
+	assert.equal(await ends('build', 0), false);
+});
+
+test('a build whose outcome cannot be recorded says so in the log, and still reports its end', async () => {
+	const cp = stubbedSpawn();
+	const logError = spy();
+	const store = { get: () => ({}), set: () => { throw new Error('disk full'); } };
+	const main = loadMain({
+		stubs: {
+			'./logging': { ...silentLogging()['./logging'], logError },
+			'./settings-store': { getStore: async () => store, peekStore: () => store },
+			'child_process': { spawn: cp.spawn }
+		}
+	});
+	const event = createIpcEvent();
+	const { runId } = await main.invokeWith('npm:run-script', event, '/sites/wp', 'build');
+	cp.children[0].emit('exit', 0, null);
+	cp.children[0].emit('close', 0, null);
+	await new Promise((resolve) => setImmediate(resolve));
+
+	assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:done').map((m) => m.payload), [{ runId, code: 0 }]);
+	assert.equal(logError.calls.length, 1);
+	assert.equal(logError.calls[0][0], 'npm');
+	assert.match(logError.calls[0][1], /disk full/);
+});
+
 test('npm:kill arms no escalation for a child that had already closed', async (t) => {
 	const cp = stubbedSpawn();
 	const killTreeByPid = spy();
@@ -2739,6 +3508,9 @@ test('npm:kill stands the escalation down once the tree has closed', async (t) =
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			// The close below ends a build, whose done records buildFailed
+			// (#503); without this it would load the real electron-store.
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./kill-tree': { killChildTree: spy(() => true), killTreeByPid }
 		}
@@ -3044,7 +3816,7 @@ test('playground:start spawns the server runner with the environment npm-runner 
 	// build/ as the docroot, run from that directory as before (#251), and
 	// what the settings hold for a server, at their fallbacks here (#559).
 	const serve = JSON.parse(cp.spawned[0].args[1]);
-	assert.deepEqual(serve, { strategy: 'docroot', docroot: path.join('/sites/wp', 'build'), phpVersion: '8.3', debug: { wpDebug: true, scriptDebug: true } });
+	assert.deepEqual(serve, { strategy: 'docroot', docroot: path.join('/sites/wp', 'build'), phpVersion: '8.3', debug: { wpDebug: true, scriptDebug: true }, xdebug: false });
 	assert.equal(cp.spawned[0].options.cwd, path.join('/sites/wp', 'build'));
 });
 
@@ -3065,7 +3837,7 @@ test('playground:start serves a Gutenberg site as a plugin mounted from the chec
 
 	assert.equal(path.basename(cp.spawned[0].args[0]), 'server-runner.js');
 	const serve = JSON.parse(cp.spawned[0].args[1]);
-	assert.deepEqual(serve, { strategy: 'plugin-mount', pluginDir: '/sites/gb', pluginSlug: 'gutenberg', phpVersion: '8.3', debug: { wpDebug: true, scriptDebug: true } });
+	assert.deepEqual(serve, { strategy: 'plugin-mount', pluginDir: '/sites/gb', pluginSlug: 'gutenberg', phpVersion: '8.3', debug: { wpDebug: true, scriptDebug: true }, xdebug: false });
 	// There is no build/ docroot to run from: the checkout is the plugin.
 	assert.equal(cp.spawned[0].options.cwd, '/sites/gb');
 });
@@ -3085,6 +3857,140 @@ test('playground:start hands the runner the PHP version and the debug flags from
 	const serve = JSON.parse(cp.spawned[0].args[1]);
 	assert.equal(serve.phpVersion, '8.4');
 	assert.deepEqual(serve.debug, { wpDebug: false, scriptDebug: true });
+});
+
+// Xdebug is a setting like the others (#723), read at each start; the URL the
+// window is told of says whether the server has it, since a server keeps what
+// it started with and the window shows that, not the setting.
+test('playground:start hands the runner the Xdebug setting, and the URL it reports says the server has it', async (t) => {
+	const settings = fakeSettingsStore({ preferences: { xdebug: true } });
+	const cp = stubbedSpawn();
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...noSmtpServer(), ...settings.stubs, 'child_process': { spawn: cp.spawn }, './npm-runner': { buildChildEnv: () => ({}) } }
+	});
+	const event = createIpcEvent();
+
+	const pending = main.invokeWith('playground:start', event, '/sites/wp');
+	await reachSpawn(t, cp, pending);
+
+	assert.equal(JSON.parse(cp.spawned[0].args[1]).xdebug, true);
+	cp.children[0].stdout.emit('data', 'SERVER_URL:http://127.0.0.1:9400/\n');
+	assert.deepEqual(await pending, { ok: true, url: 'http://127.0.0.1:9400/', xdebug: true });
+	assert.deepEqual(event.sent.find((m) => m.channel === 'playground:url').payload, { sitePath: '/sites/wp', url: 'http://127.0.0.1:9400/', xdebug: true });
+});
+
+// Every server sends Xdebug to the same port, and an editor cannot tell two
+// apart, so only one running server has it (#723): a site started while
+// another's server has it starts without it, and is told whose it is. The
+// server that had it stopping frees it for the next start.
+test('playground:start gives Xdebug to one running server at a time, and says whose it is to the others', async (t) => {
+	const settings = fakeSettingsStore({ preferences: { xdebug: true } });
+	const cp = stubbedSpawn();
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...noSmtpServer(), ...settings.stubs, 'child_process': { spawn: cp.spawn }, './npm-runner': { buildChildEnv: () => ({}) } }
+	});
+	const spawnedCount = async (count) => {
+		for (let turn = 0; turn < 100 && cp.spawned.length < count; turn++) await new Promise(setImmediate);
+		assert.equal(cp.spawned.length, count, 'the handler never reached its spawn');
+	};
+	const pendings = [];
+	t.after(async () => {
+		for (const child of cp.children) child.emit('close', 0, null);
+		await Promise.all(pendings);
+	});
+	const start = (sitePath) => {
+		const event = createIpcEvent();
+		const pending = main.invokeWith('playground:start', event, sitePath);
+		pendings.push(pending);
+		return { event, pending };
+	};
+
+	const first = start('/sites/wp');
+	await spawnedCount(1);
+	assert.equal(JSON.parse(cp.spawned[0].args[1]).xdebug, true);
+
+	// Started while the first is still starting: it will connect as soon as it
+	// is up, so it holds Xdebug already.
+	const second = start('/sites/gb');
+	await spawnedCount(2);
+	assert.equal(JSON.parse(cp.spawned[1].args[1]).xdebug, false);
+	cp.children[1].stdout.emit('data', 'SERVER_URL:http://127.0.0.1:9401/\n');
+	assert.deepEqual(await second.pending, { ok: true, url: 'http://127.0.0.1:9401/', xdebug: false, xdebugHeldBy: '/sites/wp' });
+	assert.deepEqual(second.event.sent.find((m) => m.channel === 'playground:url').payload, { sitePath: '/sites/gb', url: 'http://127.0.0.1:9401/', xdebug: false, xdebugHeldBy: '/sites/wp' });
+
+	cp.children[0].stdout.emit('data', 'SERVER_URL:http://127.0.0.1:9400/\n');
+	assert.deepEqual(await first.pending, { ok: true, url: 'http://127.0.0.1:9400/', xdebug: true });
+
+	// The first stops: the next site to start has it.
+	cp.children[0].emit('close', 0, null);
+	start('/sites/other');
+	await spawnedCount(3);
+	assert.equal(JSON.parse(cp.spawned[2].args[1]).xdebug, true);
+});
+
+// A server that has not reported its address in time is killed and its
+// start reported failed (#73). With Xdebug, Playground's own requests while
+// it starts connect to the editor too, and a contributor paused on a
+// breakpoint there has a server that is waiting, not hung (#723), so it has
+// longer. The window can cancel a start; the limit is for one nobody does.
+for (const [xdebug, limitMs] of [[false, 120_000], [true, 15 * 60_000]]) {
+	test(`playground:start gives a server ${xdebug ? 'with' : 'without'} Xdebug ${limitMs / 60_000} minutes to report its address before it is killed`, async (t) => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const settings = fakeSettingsStore({ preferences: { xdebug } });
+		const cp = stubbedSpawn();
+		const killChildTree = spy();
+		const main = loadMain({
+			stubs: { ...silentLogging(), ...noSmtpServer(), ...settings.stubs, 'child_process': { spawn: cp.spawn }, './npm-runner': { buildChildEnv: () => ({}) }, './kill-tree': { killChildTree } }
+		});
+
+		const pending = main.invokeWith('playground:start', createIpcEvent(), '/sites/wp');
+		await reachSpawn(t, cp, pending);
+
+		t.mock.timers.tick(limitMs - 1);
+		assert.equal(killChildTree.calls.length, 0, 'killed before its time was up');
+		t.mock.timers.tick(1);
+		assert.equal(killChildTree.calls.length, 1);
+		const result = await pending;
+		assert.equal(result.ok, false);
+		assert.match(result.error, new RegExp(`within ${limitMs / 1000} seconds`));
+	});
+}
+
+// A start can be stopped while it starts (#723): with Xdebug a contributor
+// can be paused on a breakpoint before the server has an address. A stop
+// that comes before the server is spawned, while the start is still reading
+// the store, cancels it: nothing is spawned, and the start says it was
+// cancelled rather than failed.
+test('playground:stop before the server is spawned cancels the start, and nothing is spawned', async () => {
+	const settings = fakeSettingsStore();
+	const cp = stubbedSpawn();
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...noSmtpServer(), ...settings.stubs, 'child_process': { spawn: cp.spawn }, './npm-runner': { buildChildEnv: () => ({}) } }
+	});
+
+	const pending = main.invokeWith('playground:start', createIpcEvent(), '/sites/wp');
+	assert.deepEqual(await main.invoke('playground:stop', '/sites/wp'), { ok: true });
+
+	assert.deepEqual(await pending, { ok: false, cancelled: true });
+	assert.equal(cp.spawned.length, 0);
+});
+
+// Once spawned, a start is stopped as a running server is: its process tree
+// is killed, and the start's reply says it did not start.
+test('playground:stop while the spawned server has no address yet kills it', async (t) => {
+	const settings = fakeSettingsStore();
+	const cp = stubbedSpawn();
+	const killChildTree = spy((child) => child.emit('close', null, 'SIGTERM'));
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...noSmtpServer(), ...settings.stubs, 'child_process': { spawn: cp.spawn }, './npm-runner': { buildChildEnv: () => ({}) }, './kill-tree': { killChildTree } }
+	});
+
+	const pending = main.invokeWith('playground:start', createIpcEvent(), '/sites/wp');
+	await reachSpawn(t, cp, pending);
+	assert.deepEqual(await main.invoke('playground:stop', '/sites/wp'), { ok: true });
+
+	assert.equal(killChildTree.calls.length, 1);
+	assert.equal((await pending).ok, false);
 });
 
 test('playground:start passes over a stored PHP version the bundled Playground no longer has', async (t) => {
@@ -3529,6 +4435,27 @@ test('git:apply-patch delegates a forward apply to patch-apply and records it', 
 	assert.deepEqual(stored.files, ['src/a.php']);
 });
 
+// What the patch wrote, fingerprinted with the record (#669), so a later edit
+// to one of its files can be told from the patch itself. A file the patch
+// removed has no content, and no fingerprint.
+test('git:apply-patch records a fingerprint of each file the patch wrote (#669)', async (t) => {
+	const dir = tempDir(t, 'ipc-wiring-fingerprint-');
+	fs.mkdirSync(path.join(dir, 'src'));
+	fs.writeFileSync(path.join(dir, 'src', 'a.php'), '<?php // patched\n');
+	const applyPatchToDir = spy(async () => ({ ok: true, applied: ['src/a.php', 'src/gone.php'], skipped: [] }));
+	const settings = fakeSettingsStore({ sites: [dir] });
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './patch-apply': { applyPatchToDir } } });
+
+	const event = createIpcEvent();
+	const { applyId } = await main.invokeWith('git:apply-patch', event, dir, { patchText: 'PATCH', label: 'x.patch' });
+	assert.equal((await applyDone(event, applyId)).ok, true);
+
+	assert.deepEqual(settings.values.siteMeta[dir].appliedPatch.fingerprints, {
+		'src/a.php': fingerprint(Buffer.from('<?php // patched\n')),
+		'src/gone.php': null
+	});
+});
+
 test('git:apply-patch refuses a second patch while one is already applied', async () => {
 	const applyPatchToDir = spy(async () => ({ ok: true, applied: [], skipped: [] }));
 	const settings = fakeSettingsStore({
@@ -3735,7 +4662,60 @@ test('trac:list-attachments opens the Trac window for a Trac site, and refuses a
 	const coreMain = loadMain({ stubs: { ...silentLogging(), ...coreSettings.stubs, './trac-view': { openAndScrape, fetchAttachment: async () => ({}) } } });
 	const read = await coreMain.invoke('trac:list-attachments', core);
 	assert.equal(read.status, 'ok');
-	assert.deepEqual(openAndScrape.calls, [[49661, { backgroundColor: LIGHT_BACKGROUND }]], 'opened in the colour of the app\'s theme');
+	assert.deepEqual(openAndScrape.calls, [[49661, { backgroundColor: LIGHT_BACKGROUND, hidden: false }]], 'opened in the colour of the app\'s theme');
+});
+
+// The last read that answered is kept per ticket (#695), so a relaunch can
+// show the ticket's facts and attachments without opening Trac again.
+test('trac:list-attachments keeps a read that answered, and a failed read keeps it in view', async (t) => {
+	const dir = await fixtureRepo(t);
+	let call = 0;
+	const openAndScrape = spy(async () => (++call === 1
+		? { status: 'ok', items: [{ name: 'a.diff' }], ticket: { summary: 'A Core ticket' } }
+		: { status: 'challenge-timeout', items: [] }));
+	const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: { tracTicket: 49661 } } });
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trac-view': { openAndScrape, fetchAttachment: async () => ({}) } } });
+
+	const read = await main.invoke('trac:list-attachments', dir);
+	assert.ok(read.checkedAt, 'stamped with when it was read');
+	assert.deepEqual(settings.values['tracRead:49661'], { checkedAt: read.checkedAt, status: 'ok', items: [{ name: 'a.diff' }], ticket: { summary: 'A Core ticket' } });
+
+	const failed = await main.invoke('trac:list-attachments', dir);
+	assert.equal(failed.status, 'challenge-timeout');
+	assert.deepEqual(failed.items, [{ name: 'a.diff' }], 'the last read is shown, not emptied');
+	assert.deepEqual(failed.ticket, { summary: 'A Core ticket' });
+	assert.equal(failed.checkedAt, read.checkedAt);
+	assert.equal(settings.values['tracRead:49661'].checkedAt, read.checkedAt, 'a failed read does not replace the saved one');
+});
+
+test('trac:list-attachments keeps a read with no attachments, and a failed read with nothing kept is only its failure', async (t) => {
+	const dir = await fixtureRepo(t);
+	const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: { tracTicket: 49661 } } });
+	const failing = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trac-view': { openAndScrape: async () => ({ status: 'closed', items: [] }), fetchAttachment: async () => ({}) } } });
+
+	assert.deepEqual(await failing.invoke('trac:list-attachments', dir), { ok: true, status: 'closed', items: [] });
+	assert.equal(settings.values['tracRead:49661'], undefined, 'a read that did not answer is not kept');
+
+	const empty = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trac-view': { openAndScrape: async () => ({ status: 'no-attachments', items: [], ticket: { summary: 'A Core ticket' } }), fetchAttachment: async () => ({}) } } });
+	await empty.invoke('trac:list-attachments', dir);
+	assert.equal(settings.values['tracRead:49661'].status, 'no-attachments', 'a ticket with nothing attached was still read');
+	assert.deepEqual(settings.values['tracRead:49661'].ticket, { summary: 'A Core ticket' });
+});
+
+test('trac:cached-attachments hands back the saved read without opening Trac, on a Trac site only', async () => {
+	const openAndScrape = spy(async () => ({ status: 'ok', items: [] }));
+	const saved = { checkedAt: '2026-10-18T12:00:00.000Z', status: 'no-attachments', items: [], ticket: { summary: 'A Core ticket' } };
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp', '/sites/gb', '/sites/none'],
+		siteMeta: { '/sites/wp': { tracTicket: 49661 }, '/sites/gb': { projectType: 'gutenberg', tracTicket: 49661 }, '/sites/none': {} },
+		'tracRead:49661': saved
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './trac-view': { openAndScrape, fetchAttachment: async () => ({}) } } });
+
+	assert.deepEqual(await main.invoke('trac:cached-attachments', '/sites/wp'), { ok: true, ...saved });
+	assert.equal(await main.invoke('trac:cached-attachments', '/sites/gb'), null, 'a Gutenberg issue is not the Core ticket with its number');
+	assert.equal(await main.invoke('trac:cached-attachments', '/sites/none'), null);
+	assert.deepEqual(openAndScrape.calls, []);
 });
 
 // git:list-ticket-patches reads the stored ticket, then delegates to github-prs
@@ -3811,6 +4791,56 @@ test('git:list-ticket-patches on a Gutenberg site names its repository and provi
 	assert.ok(settings.values['ticketPatches:WordPress/gutenberg:62281'], 'the Gutenberg key carries the repository');
 });
 
+// Whether a number typed into the issue field is a pull request (#736): asked
+// of the site's own repository on a Gutenberg site, and not asked at all on a
+// Core site, whose Trac tickets share no numbers with GitHub.
+test('github:is-pull-request asks github-prs about the site\'s own repository, and only on a GitHub-issue site', async () => {
+	const isPullRequest = spy(async () => ({ known: true, pullRequest: true, fixes: [70001] }));
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp', '/sites/gb'],
+		siteMeta: { '/sites/wp': {}, '/sites/gb': { projectType: 'gutenberg' } }
+	});
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './github-prs': { isPullRequest } } });
+
+	assert.deepEqual(await main.invoke('github:is-pull-request', '/sites/gb', 71234), { ok: true, pullRequest: true, fixes: [70001] });
+	assert.deepEqual(await main.invoke('github:is-pull-request', '/sites/wp', 71234), { ok: true, pullRequest: false });
+	assert.deepEqual(isPullRequest.calls, [[71234, { repo: 'WordPress/gutenberg' }]]);
+	assert.equal((await main.invoke('github:is-pull-request', '/sites/other', 1)).ok, false, 'an unregistered site is refused');
+});
+
+// The id crosses IPC untrusted, so it is read by the parser the link uses:
+// what `Number()` would accept (`0x1f`, `1e3`) or past the bound is refused
+// before anything is asked of GitHub.
+test('github:is-pull-request reads the id with the site\'s own parser, and asks nothing about one it refuses', async () => {
+	const isPullRequest = spy(async () => ({ known: true, pullRequest: false }));
+	const settings = fakeSettingsStore({ sites: ['/sites/gb'], siteMeta: { '/sites/gb': { projectType: 'gutenberg' } } });
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs, './github-prs': { isPullRequest } } });
+
+	for (const id of ['0x1f', '1e3', '99999999', 0, null]) {
+		assert.equal((await main.invoke('github:is-pull-request', '/sites/gb', id)).ok, false, `refuses ${id}`);
+	}
+	assert.deepEqual(isPullRequest.calls, []);
+	await main.invoke('github:is-pull-request', '/sites/gb', '#4496');
+	assert.deepEqual(isPullRequest.calls, [[4496, { repo: 'WordPress/gutenberg' }]]);
+});
+
+// No clear answer links anyway, and says why in the log: a check that stopped
+// working on a spent quota must leave a trace, not quietly let pull requests
+// through (#736).
+test('github:is-pull-request links when GitHub gives no clear answer, and logs the reason', async () => {
+	const logEvent = spy(() => {});
+	const settings = fakeSettingsStore({ sites: ['/sites/gb'], siteMeta: { '/sites/gb': { projectType: 'gutenberg' } } });
+	const main = loadMain({ stubs: {
+		...silentLogging({ logEvent }),
+		...settings.stubs,
+		'./github-prs': { isPullRequest: async () => ({ known: false, reason: 'rate-limited (GitHub returned 403)' }) }
+	} });
+
+	assert.deepEqual(await main.invoke('github:is-pull-request', '/sites/gb', 71234), { ok: true, pullRequest: false });
+	const logged = logEvent.calls.filter(([area]) => area === 'github').map(([, line]) => line);
+	assert.ok(logged.some((line) => line.includes('#71234') && line.includes('rate-limited')), `logged: ${JSON.stringify(logged)}`);
+});
+
 test('git:list-ticket-patches returns no-ticket without calling github-prs when none is linked', async () => {
 	const fetchLinkedPrs = spy(async () => ({ status: 'ok', items: [] }));
 	const settings = fakeSettingsStore({ sites: ['/sites/wp'], siteMeta: { '/sites/wp': {} } });
@@ -3868,11 +4898,9 @@ test('git:update-trunk parks the ticket, updates, and returns to it (issue #108)
 	assert.equal(meta.currentBranch, 'ticket/59234');
 	assert.equal(meta.tracTicket, 59234, 'the panel and the worktree must agree on the ticket');
 	assert.equal(meta.trunkOid, 'new');
-	// The incomplete flag describes the ticket's tree, not the site's.
-	assert.equal(meta.branches['ticket/59234'].updateIncomplete, true);
-	// Site level holds no fresh `true` any more: what is there is the explicit
-	// clear of the copy earlier versions wrote (#419).
-	assert.equal(meta.updateIncomplete, false, 'the live flag is the branch\'s, and this is the cleared copy');
+	// The incomplete flag describes the build every branch shares (#475).
+	assert.equal(meta.updateIncomplete, true);
+	assert.equal(meta.branches['ticket/59234'].updateIncomplete, undefined, 'and is not kept per branch');
 });
 
 // The same lost write, one scope up. `sites:set-ticket` used to read the
@@ -4205,9 +5233,8 @@ test('git:update-trunk leaves no incomplete flag on trunk after the build finish
 	assert.equal(status.updateIncomplete, false, 'the build ran and succeeded; nothing is incomplete');
 });
 
-// The other half of #419's correction: an update started from trunk has no
-// branch to write to, and its flag has to stay where `site:status` reads it on
-// trunk. Naming the branch explicitly must not have moved that.
+// The plain case: an update started from trunk records its flag at site
+// level, where `site:status` reads it.
 test('git:update-trunk still records the incomplete flag at site level with no ticket linked (issue #419)', async () => {
 	const currentBranchName = spy(async () => 'trunk');
 	const switchToBranch = spy(async () => ({ switched: true }));
@@ -4236,84 +5263,10 @@ test('git:update-trunk still records the incomplete flag at site level with no t
 	assert.equal((await main.invoke('site:status', '/sites/wp')).updateIncomplete, true);
 });
 
-// The stale copy the correction above has to clear: a site that already went
-// through the bug carries `updateIncomplete: true` at site level, and nothing
-// in the normal flow ever reaches it again. Without this one-time clear the
-// false banner outlives the fix on every machine that already met it.
-test('git:update-trunk clears the stale site-level flag an earlier version left (issue #419)', async () => {
-	let head = 'ticket/60002';
-	const switchToBranch = spy(async (_dir, to) => { head = to; return { switched: true, parked: true }; });
-	const currentBranchName = spy(async () => head);
-	const updateToLatestTrunk = spy(async () => ({
-		upToDate: false, oldOid: 'old', newOid: 'new', lockfileChanged: false, trunkDate: '2026-01-01T00:00:00.000Z'
-	}));
-	const settings = fakeSettingsStore({
-		sites: ['/sites/wp'],
-		siteMeta: {
-			'/sites/wp': {
-				tracTicket: 60002,
-				currentBranch: 'ticket/60002',
-				updateIncomplete: true, // what the bug left behind
-				branches: { 'ticket/60002': { tracTicket: 60002, baseOid: 'abc' } }
-			}
-		}
-	});
-	const main = loadMain({
-		stubs: {
-			...silentLogging(),
-			...settings.stubs,
-			'./trunk-update': { updateToLatestTrunk, readTrunkInfo: async () => ({ trunkOid: 'new', trunkDate: 'd' }) },
-			'./ticket-branches': { switchToBranch, currentBranchName }
-		}
-	});
-
-	const event = createIpcEvent();
-	const { updateId } = await main.invokeWith('git:update-trunk', event, '/sites/wp');
-	await waitForDone(event, 'git:update-trunk:done', 'updateId', updateId);
-
-	const meta = settings.values.siteMeta['/sites/wp'];
-	assert.equal(meta.updateIncomplete, false, 'the copy nothing else would ever reach');
-	assert.equal(meta.branches['ticket/60002'].updateIncomplete, true, 'the live flag, on the branch the build ends on');
-});
-
-// The clear is not unconditional, and this is why. A branch with no entry of
-// its own — a site whose migration could not run, a branch the contributor's
-// own git client checked out — has just written its flag at site level, so
-// clearing it there would drop the only copy of a genuine incomplete state and
-// leave new code over old assets with nothing saying so.
-test('git:update-trunk keeps the flag when the branch has no meta of its own (issue #419)', async () => {
-	let head = 'ticket/60002';
-	const switchToBranch = spy(async (_dir, to) => { head = to; return { switched: true, parked: true }; });
-	const currentBranchName = spy(async () => head);
-	const updateToLatestTrunk = spy(async () => ({
-		upToDate: false, oldOid: 'old', newOid: 'new', lockfileChanged: false, trunkDate: '2026-01-01T00:00:00.000Z'
-	}));
-	const settings = fakeSettingsStore({
-		sites: ['/sites/wp'],
-		// `branches` present, so the migration does not run; the checked-out
-		// branch simply is not in it.
-		siteMeta: { '/sites/wp': { tracTicket: 60002, currentBranch: 'ticket/60002', branches: {} } }
-	});
-	const main = loadMain({
-		stubs: {
-			...silentLogging(),
-			...settings.stubs,
-			'./trunk-update': { updateToLatestTrunk, readTrunkInfo: async () => ({ trunkOid: 'new', trunkDate: 'd' }) },
-			'./ticket-branches': { switchToBranch, currentBranchName }
-		}
-	});
-
-	const event = createIpcEvent();
-	const { updateId } = await main.invokeWith('git:update-trunk', event, '/sites/wp');
-	await waitForDone(event, 'git:update-trunk:done', 'updateId', updateId);
-
-	assert.equal(settings.values.siteMeta['/sites/wp'].updateIncomplete, true, 'the only copy there is');
-});
-
 // An update that finds nothing to fetch rebuilds nothing, so it writes no flag
-// — and must not erase one. The site-level flag it would have cleared can be a
-// real one: the failure path records it on trunk and leaves the contributor
-// there, and this is the run they make next.
+// — and must not erase one. The flag can be a real one: the failure path
+// records it and leaves the contributor on trunk, and this is the run they make
+// next.
 test('git:update-trunk that is already up to date does not erase a real incomplete flag (issue #419)', async () => {
 	let head = 'ticket/60002';
 	const switchToBranch = spy(async (_dir, to) => { head = to; return { switched: true, parked: true }; });
@@ -4346,6 +5299,49 @@ test('git:update-trunk that is already up to date does not erase a real incomple
 	await waitForDone(event, 'git:update-trunk:done', 'updateId', updateId);
 
 	assert.equal(settings.values.siteMeta['/sites/wp'].updateIncomplete, true, 'nothing was rebuilt, so nothing is resolved');
+});
+
+// The failure path's flag goes to the site too (#475). A park whose checkout
+// dies leaves HEAD on the ticket, so the old write followed HEAD onto the
+// branch, and trunk said nothing about a tree that was half rewritten.
+test('git:update-trunk records the incomplete flag at site level when the park fails part-way (issue #475)', async () => {
+	let head = 'ticket/60002';
+	const switchToBranch = spy(async () => {
+		const e = new Error('EPERM');
+		e.stage = 'checkout';
+		throw e;
+	});
+	const currentBranchName = spy(async () => head);
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp'],
+		siteMeta: {
+			'/sites/wp': {
+				tracTicket: 60002,
+				currentBranch: 'ticket/60002',
+				branches: { 'ticket/60002': { tracTicket: 60002, baseOid: 'abc' } }
+			}
+		}
+	});
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...settings.stubs,
+			'./trunk-update': { updateToLatestTrunk: async () => { throw new Error('the update must not run after a failed park'); }, readTrunkInfo: async () => ({ trunkOid: 'old', trunkDate: 'd' }) },
+			'./ticket-branches': { switchToBranch, currentBranchName }
+		}
+	});
+
+	const event = createIpcEvent();
+	const { updateId } = await main.invokeWith('git:update-trunk', event, '/sites/wp');
+	const done = await waitForDone(event, 'git:update-trunk:done', 'updateId', updateId);
+	assert.equal(done.stage, 'checkout');
+
+	const meta = settings.values.siteMeta['/sites/wp'];
+	assert.equal(meta.updateIncomplete, true);
+	assert.equal(meta.branches['ticket/60002'].updateIncomplete, undefined, 'and is not kept per branch');
+	assert.equal((await main.invoke('site:status', '/sites/wp')).updateIncomplete, true, 'on the ticket');
+	head = 'trunk';
+	assert.equal((await main.invoke('site:status', '/sites/wp')).updateIncomplete, true, 'and on trunk, which shares the build');
 });
 
 // The flag and the applied-patch record move in opposite directions, and this
@@ -4446,8 +5442,9 @@ test('git:update-trunk keeps the applied-patch record of a branch with no meta o
 // patch is generated against the wrong trunk: not empty, not refused, wrong.
 //
 // The overlap the issue names is a ticket started while a trunk update is
-// finishing. The update's last writes put the incomplete flag on the branch it
-// returns to; the link records the new branch's base. Whichever of the
+// finishing. The update's last writes record the incomplete flag and move
+// the site back to the branch it returns to; the link records the new branch's
+// base. Whichever of the
 // update's store accesses the link lands in, the base must be there afterwards.
 //
 // So the link is staged inside each store access the finishing update makes,
@@ -4530,7 +5527,7 @@ test('a ticket started while a trunk update is finishing keeps its recorded base
 		await t.test(`the link lands in store access ${holdAt} of ${accesses}`, async () => {
 			const { link, meta } = await run(holdAt);
 			assert.equal(link && link.ok, true, 'the link itself succeeded');
-			assert.equal(meta.branches['ticket/59234'].updateIncomplete, true,
+			assert.equal(meta.updateIncomplete, true,
 				'the update still wrote its own record after the hold, so this run staged a real overlap');
 			assert.equal(meta.branches['ticket/60002'] && meta.branches['ticket/60002'].baseOid, 'fresh',
 				'the new branch\'s base is what every patch for it is measured against');
@@ -4880,6 +5877,43 @@ test('branches:switch delegates to ticket-branches and records the new active br
 	assert.equal(settings.values.siteMeta['/sites/wp'].tracTicket, 61002);
 });
 
+// The switch never fails for its cleanup, so the log is the only trace of what
+// it deleted, what it excluded, and why either could not be done (#523).
+test('a switch logs what its cleanup removed and excluded, and why a step failed (issue #523)', async () => {
+	const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+	const switchToBranch = spy(async () => ({
+		switched: true, from: 'ticket/59234', to: 'ticket/61002', parked: true,
+		removed: ['routes/dashboard'],
+		excluded: ['packages/react-native-editor/i18n-cache/'],
+		cleanupErrors: [{ step: 'exclude', error: denied }, { step: 'remove', path: 'routes/guidelines', error: denied }]
+	}));
+	const currentBranchName = spy(async () => 'ticket/59234');
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp'],
+		siteMeta: { '/sites/wp': { branches: { 'ticket/59234': { baseOid: 'abc' } }, currentBranch: 'ticket/59234' } }
+	});
+	const logEvent = spy();
+	const logError = spy();
+	const main = loadMain({
+		stubs: {
+			...settings.stubs,
+			'./logging': { ...silentLogging()['./logging'], logEvent, logError },
+			'./ticket-branches': { switchToBranch, currentBranchName }
+		}
+	});
+
+	const result = await main.invoke('branches:switch', '/sites/wp', 'ticket/61002');
+
+	assert.equal(result.ok, true, 'the cleanup never fails the switch');
+	const events = logEvent.calls.filter(([scope]) => scope === 'branches').map(([, message]) => message);
+	assert.ok(events.some((m) => m.includes('routes/dashboard')), 'a deleted directory leaves a trace');
+	assert.ok(events.some((m) => m.includes('packages/react-native-editor/i18n-cache/')));
+	const errors = logError.calls.filter(([scope]) => scope === 'branches').map(([, message]) => message);
+	assert.equal(errors.length, 2);
+	assert.match(errors[0], /exclude.*EACCES/);
+	assert.match(errors[1], /remove routes\/guidelines.*EACCES/);
+});
+
 test('branches:delete goes through ticket-branches and forgets the branch context', async () => {
 	const deleteTicketBranch = spy(async () => ({ deleted: true, ref: 'ticket/61002' }));
 	const settings = fakeSettingsStore({
@@ -5202,7 +6236,7 @@ test('discarding refuses a legacy site before touching trunk-update (#385)', asy
 		stubs: legacyStubs(settings, { './trunk-update': { discardChanges, discardToBase } })
 	});
 
-	for (const channel of ['git:discard-changes', 'git:discard-to-base']) {
+	for (const channel of ['git:discard-changes', 'git:discard-to-base', 'git:revert-file']) {
 		const result = await main.invoke(channel, '/sites/wp');
 		assert.equal(result.code, 'legacy-site', channel);
 	}
@@ -5349,6 +6383,29 @@ test('branches:rebase moves the active ticket onto trunk, records the new base a
 	// And the notice's own question answers "current" now.
 	const status = await main.invoke('site:status', '/sites/wp');
 	assert.equal(status.ticketBehindTrunk, false);
+});
+
+// The fingerprints go with the text (#669): the merge brings trunk's changes
+// into files the patch wrote, and a file trunk changed is not one the
+// contributor edited. Without them the record is one from before they were
+// kept, which marks nothing. A record whose text an earlier move already
+// dropped still has its fingerprints dropped.
+test('branches:rebase drops the applied patch\'s fingerprints with its text (#669)', async () => {
+	for (const text of ['x', null]) {
+		const settings = rebaseFixture();
+		settings.values.siteMeta['/sites/wp'].branches['ticket/61002'].appliedPatch = { label: 'A.diff', text, files: ['f'], fingerprints: { f: 'aaa' } };
+		const main = loadMain({
+			stubs: {
+				...silentLogging(),
+				...settings.stubs,
+				'./trunk-update': { readTrunkInfo: async () => ({ trunkOid: 'new', trunkDate: 'd' }) },
+				'./ticket-branches': { rebaseOntoTrunk: async () => ({ rebased: true, from: 'old', to: 'new', parked: true, oid: 'wip2' }), currentBranchName: async () => 'ticket/61002' }
+			}
+		});
+
+		assert.equal((await main.invokeWith('branches:rebase', createIpcEvent(), '/sites/wp')).ok, true);
+		assert.deepEqual(settings.values.siteMeta['/sites/wp'].branches['ticket/61002'].appliedPatch, { label: 'A.diff', text: null, files: ['f'] }, `text ${text}`);
+	}
 });
 
 // The ref moves before the checkout. When only the checkout fails, the base
@@ -5671,11 +6728,37 @@ test('the carry takes the applied-patch record onto the ticket with the files (i
 	assert.ok(!meta.appliedPatch, 'and trunk stops claiming a patch whose files it no longer holds');
 });
 
-// The window between creating the branch and moving the record: a patch
-// applied in it is recorded against the branch and is the newer of the two.
-// Overwriting it would drop the text Revert reverses with, leaving a patch on
-// disk the app cannot undo — the loss the carry exists to prevent, arriving
-// from the other side.
+// Every `set` is a write of the whole settings file, so every one is a state a
+// quit or a crash can leave behind. Moving the record in a write of its own,
+// after the one that creates the branch's entry, persisted #236's state for
+// exactly that long: HEAD is already on the ticket, so the entry is what the
+// reader keys on, and the claim about its files was still on trunk.
+test('no state the carry stores has the ticket\'s entry and the record on trunk (issue #474)', async (t) => {
+	const dir = dirtyTrunkFixture(t, 'ipc-wiring-carry-patch-one-write-');
+	const applied = { label: '62281.diff', appliedAt: '2026-09-15T08:22:44.741Z', files: ['wp-login.php'], text: 'diff\n' };
+	const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: { appliedPatch: applied } } });
+	const stored = [];
+	const store = await settings.stubs['./settings-store'].getStore();
+	const set = store.set;
+	store.set = (key, value) => {
+		if (key === 'siteMeta') stored.push(structuredClone(value[dir]));
+		set(key, value);
+	};
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+
+	const event = createIpcEvent();
+	assert.equal((await main.invokeWith('sites:set-ticket', event, dir, '62281', { carryTrunkWork: true })).ok, true);
+	assert.ok(await carriedWork(event), 'the carry finished and said so — see the note in the test above');
+
+	const split = stored.filter((m) => m.branches?.['ticket/62281'] && m.appliedPatch);
+	assert.deepEqual(split, [], 'the entry is created in the same write that takes the record off trunk');
+	assert.deepEqual(stored.at(-1).branches['ticket/62281'].appliedPatch, applied, 'and the record did arrive');
+});
+
+// An entry that already holds a record, left by a branch of the same name that
+// Git no longer has, is not trunk's to replace. Overwriting it would drop the
+// text Revert reverses with, leaving a patch on disk the app cannot undo — the
+// loss the carry exists to prevent, arriving from the other side.
 test('the carry does not overwrite a patch recorded against the branch while it ran (issue #236)', async (t) => {
 	const dir = dirtyTrunkFixture(t, 'ipc-wiring-carry-patch-race-');
 	const fromTrunk = { label: 'older.diff', appliedAt: '2026-09-15T08:00:00.000Z', files: ['wp-login.php'], text: 'older\n' };
@@ -5709,6 +6792,28 @@ test('declining the carry leaves the applied-patch record on trunk (issue #236)'
 
 	assert.equal(result.code, 'dirty-trunk', 'the gesture asks rather than moving anything');
 	assert.deepEqual(settings.values.siteMeta[dir].appliedPatch, applied, 'nothing moved, so the record did not either');
+});
+
+// The incomplete-update flag is the field that does not follow the work, and
+// that is the point (#475). It describes the one node_modules and build/ every
+// branch shares, so a carry neither takes it to the ticket nor leaves it
+// behind on trunk: the ticket still shows the banner its stale build earns,
+// and the build that finishes there clears it for trunk too.
+test('the carry leaves the incomplete-update flag on the site the build belongs to (issue #475)', async (t) => {
+	const dir = dirtyTrunkFixture(t, 'ipc-wiring-carry-incomplete-');
+	const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: { updateIncomplete: true } } });
+	const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+
+	const event = createIpcEvent();
+	assert.equal((await main.invokeWith('sites:set-ticket', event, dir, '62281', { carryTrunkWork: true })).ok, true);
+	assert.ok(await carriedWork(event), 'the carry finished and said so — see the note in the #236 test above');
+	assert.equal((await main.invoke('site:status', dir)).updateIncomplete, true, 'the build is still stale on the ticket');
+
+	// What the renderer does when the retried build succeeds, on the ticket.
+	await main.invoke('sites:mark-update-complete', dir);
+	assert.equal((await main.invoke('branches:switch', dir, 'trunk')).ok, true);
+
+	assert.equal((await main.invoke('site:status', dir)).updateIncomplete, false, 'the build trunk uses is the one that just finished');
 });
 
 test('nothing loose means nothing is claimed (issue #108)', async (t) => {
@@ -6013,7 +7118,7 @@ test('editor:open with no application named goes to the file dialog', async () =
 test('editor:list asks editor-launch what is installed, without a shell', async () => {
 	const detectEditors = spy(() => [{ id: 'vscode', name: 'Visual Studio Code', path: '/Applications/Visual Studio Code.app' }]);
 	const main = loadMain({
-		stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './editor-launch': { detectEditors } }
+		stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './editor-launch': { ...require('../../src/editor-launch'), detectEditors } }
 	});
 
 	const result = await main.invoke('editor:list');
@@ -6024,6 +7129,10 @@ test('editor:list asks editor-launch what is installed, without a shell', async 
 	// or ran `which` beside this call, is what #24 was.
 	assert.equal(typeof detectEditors.calls[0][0].exists, 'function');
 	assert.equal(detectEditors.calls[0][0].platform, process.platform);
+	// Every editor the table knows, by name, so the settings can name one
+	// chosen and uninstalled since (#738).
+	assert.equal(result.names.vscode, 'Visual Studio Code');
+	assert.equal(result.names.cursor, 'Cursor');
 });
 
 test('dir:show asks site-registry whether the path may be revealed', async () => {
@@ -6058,6 +7167,102 @@ test('dir:show refuses a path the registry does not hold, and logs it', async ()
 
 	assert.deepEqual(await main.invoke('dir:show', SITE), { ok: true });
 	assert.deepEqual(main.calls.openPath, [SITE]);
+});
+
+// A file of the site, named by the window (#669), reaches the guard with the
+// site rather than in its place: the registry still decides first.
+test('editor:open hands a named file to editor-launch alongside the site', async () => {
+	const openSiteInEditor = spy(async () => ({ ok: true }));
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ sites: [SITE] }).stubs,
+			'./editor-launch': { openSiteInEditor, matchDetectedEditor: matching({ id: 'cursor', name: 'Cursor', path: EDITOR }) }
+		}
+	});
+
+	await main.invoke('editor:open', SITE, EDITOR, 'src/wp-login.php');
+
+	const [sitePath, editorPath, options] = openSiteInEditor.calls[0];
+	assert.equal(sitePath, SITE);
+	assert.equal(editorPath, EDITOR);
+	assert.equal(options.file, 'src/wp-login.php');
+	// How the guard follows a link to where it leads, so a link in the site
+	// that names a file outside it is refused.
+	assert.equal(typeof options.realPath, 'function');
+});
+
+// Showing a file selects it in its folder, rather than opening it: the file
+// manager's "open" of a .php file is whatever the OS has registered for it.
+test('dir:show with a file of the site selects that file in the file manager (#669)', async (t) => {
+	const site = tempDir(t, 'wpct-show-file-');
+	fs.mkdirSync(path.join(site, 'src'));
+	fs.writeFileSync(path.join(site, 'src', 'wp-login.php'), '<?php\n');
+	const main = loadMain({ stubs: { ...silentLogging(), ...fakeSettingsStore({ sites: [site] }).stubs } });
+
+	assert.deepEqual(await main.invoke('dir:show', site, 'src/wp-login.php'), { ok: true });
+
+	assert.deepEqual(main.calls.showItemInFolder, [path.join(site, 'src', 'wp-login.php')]);
+	assert.deepEqual(main.calls.openPath, []);
+});
+
+// Logged like the same refusal from `editor:open`, and answered with a reason
+// site-registry lists, which is the list open-failure.cjs owes sentences to.
+test('dir:show refuses a file that is not there, or not in the site, and logs it (#669)', async (t) => {
+	const site = tempDir(t, 'wpct-show-file-');
+	const logEvent = spy();
+	const main = loadMain({ stubs: { './logging': { ...silentLogging()['./logging'], logEvent }, ...fakeSettingsStore({ sites: [site] }).stubs } });
+	const { REVEAL_REASONS } = require(path.join(SRC_DIR, 'site-registry.js'));
+
+	for (const relPath of ['src/deleted.php', '../outside.php']) {
+		assert.deepEqual(await main.invoke('dir:show', site, relPath), { ok: false, reason: REVEAL_REASONS.MISSING_FILE }, relPath);
+	}
+	assert.equal(REVEAL_REASONS.MISSING_FILE, 'missing-file');
+	assert.deepEqual(main.calls.showItemInFolder, []);
+	assert.deepEqual(main.calls.openPath, []);
+	assert.equal(logEvent.calls.length, 2);
+	assert.match(logEvent.calls[0][1], /refused to reveal src\/deleted\.php/);
+});
+
+// A file that is there but cannot be read is said as itself, with the
+// system's code, and logged: not reported as one the change may have deleted.
+test('dir:show refuses a file it cannot read as unreadable, and logs why (#669)', async (t) => {
+	const site = tempDir(t, 'wpct-show-file-');
+	const logEvent = spy();
+	const existingSiteFile = spy(async () => ({ file: null, error: 'EACCES' }));
+	const main = loadMain({
+		stubs: {
+			'./logging': { ...silentLogging()['./logging'], logEvent },
+			...fakeSettingsStore({ sites: [site] }).stubs,
+			'./editor-launch': { ...require(path.join(SRC_DIR, 'editor-launch.js')), existingSiteFile }
+		}
+	});
+	const { REVEAL_REASONS } = require(path.join(SRC_DIR, 'site-registry.js'));
+
+	assert.deepEqual(await main.invoke('dir:show', site, 'src/wp-login.php'), { ok: false, reason: REVEAL_REASONS.UNREADABLE_FILE, error: 'EACCES' });
+	assert.equal(REVEAL_REASONS.UNREADABLE_FILE, 'unreadable-file');
+	assert.deepEqual(main.calls.showItemInFolder, []);
+	assert.match(logEvent.calls[0][1], /EACCES/);
+});
+
+// A link in the site that names a file outside it is judged by where it
+// leads, as in editor-launch. Windows makes links only with a privilege the
+// test may not have, and the decision itself is covered from every platform
+// in editor-launch.test.cjs.
+test('dir:show refuses a link in the site that leads out of it (#669)', async (t) => {
+	const site = tempDir(t, 'wpct-show-file-');
+	const outside = tempDir(t, 'wpct-show-outside-');
+	fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret\n');
+	try {
+		fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(site, 'link.txt'), 'file');
+	} catch (e) {
+		if (e.code === 'EPERM') return t.skip('no privilege to make a symbolic link here');
+		throw e;
+	}
+	const main = loadMain({ stubs: { ...silentLogging(), ...fakeSettingsStore({ sites: [site] }).stubs } });
+
+	assert.deepEqual(await main.invoke('dir:show', site, 'link.txt'), { ok: false, reason: 'missing-file' });
+	assert.deepEqual(main.calls.showItemInFolder, []);
 });
 
 // --- creating a site, and opening it while it is still being created -----
@@ -7098,10 +8303,10 @@ test('settings:set keeps a language the build has, and refuses one it has not (#
 		stubs: { ...silentLogging(), ...settings.stubs, './i18n.cjs': { resolveCatalog: async () => null, languageChoices: () => [{ tag: 'de', label: 'Deutsch' }, { tag: 'en', label: 'English' }] } }
 	});
 
-	assert.deepEqual(await main.invoke('settings:set', 'locale', 'de'), { ok: true, settings: { locale: 'de', phpVersion: '8.3', wpDebug: true, scriptDebug: true, autoStartServer: false, autoStartWatch: false, quitBehavior: 'stop', theme: 'system', customBackground: '#fcfcfc', customPrimary: '#3858e9', newSiteLocation: null } });
+	assert.deepEqual(await main.invoke('settings:set', 'locale', 'de'), { ok: true, settings: { locale: 'de', phpVersion: '8.3', wpDebug: true, scriptDebug: true, xdebug: false, autoStartServer: false, autoStartWatch: false, quitBehavior: 'stop', theme: 'system', customBackground: '#fcfcfc', customPrimary: '#3858e9', newSiteLocation: null, editor: null } });
 	assert.equal((await main.invoke('settings:set', 'locale', 'fr')).ok, false);
 	assert.equal(settings.values.preferences.locale, 'de');
-	assert.deepEqual(await main.invoke('settings:set', 'locale', null), { ok: true, settings: { locale: null, phpVersion: '8.3', wpDebug: true, scriptDebug: true, autoStartServer: false, autoStartWatch: false, quitBehavior: 'stop', theme: 'system', customBackground: '#fcfcfc', customPrimary: '#3858e9', newSiteLocation: null } });
+	assert.deepEqual(await main.invoke('settings:set', 'locale', null), { ok: true, settings: { locale: null, phpVersion: '8.3', wpDebug: true, scriptDebug: true, xdebug: false, autoStartServer: false, autoStartWatch: false, quitBehavior: 'stop', theme: 'system', customBackground: '#fcfcfc', customPrimary: '#3858e9', newSiteLocation: null, editor: null } });
 });
 
 test('app:relaunch relaunches through a quit, so the child sweep runs, without the launch\'s link or --lang (#559)', async (t) => {
@@ -7176,6 +8381,7 @@ const WIRED = new Set([
 	'git:unsubmitted-work',
 	'git:discard-changes',
 	'git:discard-to-base',
+	'git:revert-file',
 	'git:update-trunk',
 	'git:get-patch',
 	'git:save-patch',
@@ -7197,6 +8403,7 @@ const WIRED = new Set([
 	'git:preview-patch',
 	'git:apply-patch',
 	'git:list-ticket-patches',
+	'github:is-pull-request',
 	'trac:fetch-attachment',
 	'trac:list-attachments',
 	'editor:list',
@@ -7223,6 +8430,7 @@ const WIRED = new Set([
 const NO_DELEGATION = new Map([
 	['deep-link:ready', 'flushes a ticket main queued for the renderer; the parse it depends on is wired above, on open-url and second-instance'],
 	['sites:mark-update-complete', 'electron-store write'],
+	['trac:cached-attachments', 'electron-store read'],
 	['sites:get', 'electron-store read'],
 	['sites:getAll', 'electron-store read'],
 	['sites:set-skip-init', 'electron-store write'],
@@ -7495,7 +8703,7 @@ test('discarding refuses a checkout mid-merge before touching trunk-update (#352
 	});
 	const main = loadMain({ stubs: mergeStubs(settings, { './trunk-update': { discardChanges, discardToBase } }) });
 
-	for (const channel of ['git:discard-changes', 'git:discard-to-base']) {
+	for (const channel of ['git:discard-changes', 'git:discard-to-base', 'git:revert-file']) {
 		refusesMerge(await main.invoke(channel, '/sites/wp'), channel);
 	}
 	assert.deepEqual(discardChanges.calls, []);
@@ -7644,11 +8852,9 @@ test('git:update-trunk returns to a checked-out PR and keeps its linked ticket (
 	assert.equal(meta.currentBranch, 'pr/7');
 	assert.equal(meta.tracTicket, 59234, 'the panel and the worktree must agree on the ticket');
 	assert.equal(meta.trunkOid, 'new');
-	// The incomplete flag describes the ticket's tree, not the site's.
-	assert.equal(meta.branches['pr/7'].updateIncomplete, true);
-	// Site level holds no fresh `true` any more: what is there is the explicit
-	// clear of the copy earlier versions wrote (#419).
-	assert.equal(meta.updateIncomplete, false, 'the live flag is the branch\'s, and this is the cleared copy');
+	// The incomplete flag describes the build every branch shares (#475).
+	assert.equal(meta.updateIncomplete, true);
+	assert.equal(meta.branches['pr/7'].updateIncomplete, undefined, 'and is not kept per branch');
 });
 
 // PR checkout is layer 2's job; here the observable contract is the stream,
@@ -7660,17 +8866,18 @@ function prWiring({ head = 'ticket/59234', meta = {}, reads = {}, pr = {}, ticke
 		branches: { 'ticket/59234': { baseOid: 'b'.repeat(40) }, 'pr/7': { headOid: oid, baseOid: oid, returnTo: 'ticket/59234' } }, ...meta
 	} } });
 	const fetchPullRequestHead = spy(async () => ({ oid }));
+	const fetchOriginTrunk = spy(async () => ({ oid: 't'.repeat(40) }));
 	const checkoutPullRequest = spy(async (_dir, number) => { const from = head; head = `pr/${number}`; return { from, to: head, parked: true }; });
 	const leavePullRequest = spy(async (_dir, { returnTo }) => { const from = head; head = returnTo; return { from, to: head, parked: true }; });
 	const resumeSwitch = spy(async (_dir, to) => { head = to; return { to, parked: false }; });
 	const state = { exists: true, moved: false, hasEdits: false };
 	const main = loadMain({ stubs: {
 		...silentLogging(), ...settings.stubs,
-		'./git-read.cjs': { isLegacySite: async () => false, mergeInProgress: async () => null, remoteUrl: async () => 'file:///origin', blobOid: async () => oid, resolveRef: async () => oid, listBranches: async () => ['trunk', 'ticket/59234', 'pr/7'], ...reads },
+		'./git-read.cjs': { isLegacySite: async () => false, mergeInProgress: async () => null, remoteUrl: async () => 'file:///origin', blobOid: async () => oid, resolveRef: async () => oid, listBranches: async () => ['trunk', 'ticket/59234', 'pr/7'], changesAgainst: async () => [], ...reads },
 		'./ticket-branches': { currentBranchName: async () => head, listTicketBranches: async () => ['ticket/59234', 'pr/7'], countChangesAgainst: async () => 3, resumeSwitch, ...tickets },
-		'./pr-checkout': { fetchPullRequestHead, checkoutPullRequest, leavePullRequest, describePullRequestHead: async () => ({ files: [{ path: 'src/wp-login.php', kind: 'modified' }], needsInstall: false, base: oid }), pullRequestBranchState: async () => state, ...pr }
+		'./pr-checkout': { fetchPullRequestHead, fetchOriginTrunk, checkoutPullRequest, leavePullRequest, describePullRequestHead: async () => ({ files: [{ path: 'src/wp-login.php', kind: 'modified' }], needsInstall: false, base: oid }), pullRequestBranchState: async () => state, ...pr }
 	} });
-	return { main, settings, oid, state, fetchPullRequestHead, checkoutPullRequest, leavePullRequest, resumeSwitch };
+	return { main, settings, oid, state, fetchPullRequestHead, fetchOriginTrunk, checkoutPullRequest, leavePullRequest, resumeSwitch };
 }
 
 async function runPr(main, action, ...args) {
@@ -7690,10 +8897,61 @@ test('git:preview-pr fetches by number and describes the fetched head without re
 	assert.equal(result.headOid, f.oid);
 	assert.equal(result.files[0].path, 'src/wp-login.php');
 	assert.equal(result.returnTo, 'ticket/59234');
+	assert.deepEqual(result.setAside, { ref: 'ticket/59234', files: 0 });
 	assert.equal(f.fetchPullRequestHead.calls[0][1], 7);
 	assert.equal(typeof f.fetchPullRequestHead.calls[0][2].onChild, 'function');
 	assert.deepEqual(f.settings.values, before);
 	assert.equal(f.checkoutPullRequest.calls.length, 0);
+});
+
+// The checkout takes a ticket's edits out of the files (#672), so the preview
+// counts them the way the ticket's card does: against its branch point,
+// parked WIP included. On trunk there is no ticket to set work aside on.
+test('git:preview-pr counts the ticket edits the checkout will set aside, measured from the branch point (#672)', async () => {
+	const asked = [];
+	const f = prWiring({ reads: { changesAgainst: async (_dir, base) => { asked.push(base); return [['src/wp-login.php', 1, 2], ['src/new.php', 0, 2]]; } } });
+	const result = await f.main.invoke('git:preview-pr', '/sites/wp', 7);
+	assert.equal(result.ok, true);
+	assert.deepEqual(result.setAside, { ref: 'ticket/59234', files: 2 });
+	assert.deepEqual(asked, ['b'.repeat(40)]);
+	assert.equal(f.checkoutPullRequest.calls.length, 0);
+
+	const fromTrunk = await prWiring({ head: 'trunk' }).main.invoke('git:preview-pr', '/sites/wp', 7);
+	assert.equal(fromTrunk.ok, true);
+	assert.equal(fromTrunk.setAside, null);
+});
+
+// A ticket branch can have no recorded branch point: migration records none
+// for a branch that already existed, and linking one the registry has never
+// seen writes none. The checkout works there, so the preview must too; it
+// only goes without the count.
+test('git:preview-pr still previews from a ticket branch with no recorded branch point (#672)', async () => {
+	const f = prWiring({ meta: { branches: { 'ticket/59234': {} } } });
+	const result = await f.main.invoke('git:preview-pr', '/sites/wp', 7);
+	assert.equal(result.ok, true);
+	assert.equal(result.setAside, null);
+});
+
+// The site's trunk can be months behind the one the pull request was written
+// on; its files are measured from origin's, fetched first (#701).
+test('git:preview-pr measures the files from origin\'s trunk as just fetched (#701)', async () => {
+	const describePullRequestHead = spy(async () => ({ files: [], needsInstall: false, base: null }));
+	const f = prWiring({ pr: { describePullRequestHead } });
+	assert.equal((await f.main.invoke('git:preview-pr', '/sites/wp', 7)).ok, true);
+	assert.equal(typeof f.fetchOriginTrunk.calls[0][1].onChild, 'function');
+	assert.equal(describePullRequestHead.calls[0][2].trunkRef, 't'.repeat(40));
+	assert.equal((await f.main.invoke('git:preview-pr', '/sites/wp', 7)).measuredFromSite, false);
+});
+
+// Origin's trunk is only a better yardstick: when it cannot be fetched, the
+// preview still answers, measured from the site's own trunk.
+test('git:preview-pr falls back to the site\'s trunk when origin\'s cannot be fetched (#701)', async () => {
+	const describePullRequestHead = spy(async () => ({ files: [], needsInstall: false, base: null }));
+	const f = prWiring({ pr: { describePullRequestHead, fetchOriginTrunk: async () => { throw new Error('offline'); } } });
+	const result = await f.main.invoke('git:preview-pr', '/sites/wp', 7);
+	assert.equal(result.ok, true);
+	assert.equal(result.measuredFromSite, true);
+	assert.equal(describePullRequestHead.calls[0][2].trunkRef, 'trunk');
 });
 
 for (const head of ['ticket/59234', 'trunk']) {
@@ -7878,6 +9136,34 @@ test('deleting a return ticket redirects PRs to trunk without changing their hea
 	assert.equal(m.currentBranch, 'pr/7');
 });
 
+// The files the pull request changed, recorded with the head they describe
+// (#669): the same list its preview showed, measured locally from the head
+// the branch was put at, and what "Changed files" lists while it is out.
+test('git:checkout-pr records the files the pull request changed, and site:status hands them on (#669)', async () => {
+	const describePullRequestHead = spy(async () => ({ files: [{ path: 'src/wp-login.php', kind: 'modified' }, { path: 'src/old.php', kind: 'deleted' }], needsInstall: false, base: 'c'.repeat(40) }));
+	const f = prWiring({ pr: { describePullRequestHead } });
+	const { done } = await runPr(f.main, 'checkout', 7);
+	assert.equal(done.ok, true);
+
+	const m = f.settings.values.siteMeta['/sites/wp'];
+	assert.deepEqual(m.branches['pr/7'].files, ['src/wp-login.php', 'src/old.php']);
+	assert.equal(describePullRequestHead.calls.at(-1)[1], f.oid, 'measured from the head the branch was put at');
+
+	f.settings.values.sites = [];
+	const status = await f.main.invoke('site:status', '/sites/wp');
+	assert.deepEqual(status.pullRequest.files, ['src/wp-login.php', 'src/old.php']);
+});
+
+// A list that could not be measured is no list, never the one an earlier head
+// left behind: that would name files this head may not change.
+test('git:checkout-pr records no files when the head cannot be described, and still checks it out (#669)', async () => {
+	const f = prWiring({ pr: { describePullRequestHead: async () => { throw new Error('merge-base failed'); } } });
+	f.settings.values.siteMeta['/sites/wp'].branches['pr/7'].files = ['src/earlier-head.php'];
+	const { done } = await runPr(f.main, 'checkout', 7);
+	assert.equal(done.ok, true);
+	assert.equal(f.settings.values.siteMeta['/sites/wp'].branches['pr/7'].files, null);
+});
+
 test('site:status identifies a checked-out PR and suppresses the ticket rebase notice', async () => {
 	const f = prWiring({ head: 'pr/7', meta: { trunkOid: 'b'.repeat(40) } });
 	// An unregistered read skips .git/info/exclude on this fake path.
@@ -7977,6 +9263,51 @@ test('old PRs do not count generated Gutenberg files, including a previously par
 	assert.match(result.patch, /my edit/);
 	assert.doesNotMatch(result.patch, /gutenberg/);
 });
+
+// What step debugging leaves in a checkout (#723) is kept out of the work and
+// the patch, on a site whose local excludes were written before it existed
+// too: the link the Playground CLI makes to its VFS root in the folder the
+// server runs from, which on a Gutenberg site is the checkout, and the
+// .vscode/launch.json and .zed/debug.json the editor setups ask for, which
+// the editor-folder excludes cover. Gutenberg tracks other files in .vscode/,
+// and a change to one of them is still work.
+for (const shape of ['core', 'gutenberg']) {
+	test(`what Xdebug leaves in a ${shape} checkout is not counted as work or put in the patch`, async (t) => {
+		const dir = adoptedRepo(t, `ipc-xdebug-${shape}-`);
+		const tracked = ['README.md'];
+		fs.writeFileSync(path.join(dir, 'README.md'), 'base\n');
+		if (shape === 'gutenberg') {
+			fs.mkdirSync(path.join(dir, '.vscode'));
+			fs.writeFileSync(path.join(dir, '.vscode', 'launch-example.json'), '{}\n');
+			tracked.push('.vscode/launch-example.json');
+		}
+		commitFiles(dir, tracked, 'base');
+		gitOk(['update-ref', 'refs/remotes/origin/trunk', revParse(dir, 'HEAD')], dir);
+		fs.mkdirSync(path.join(dir, '.git', 'info'), { recursive: true });
+		fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), '# WordPress Contributor Toolkit local excludes\n/.claude/\n');
+		const target = fs.mkdtempSync(path.join(os.tmpdir(), 'ipc-xdebug-vfs-'));
+		t.after(() => fs.rmSync(target, { recursive: true, force: true }));
+		fs.symlinkSync(target, path.join(dir, '.playground-xdebug-root'), 'junction');
+		fs.mkdirSync(path.join(dir, '.vscode'), { recursive: true });
+		fs.writeFileSync(path.join(dir, '.vscode', 'launch.json'), '{ "version": "0.2.0" }\n');
+		fs.mkdirSync(path.join(dir, '.zed'));
+		fs.writeFileSync(path.join(dir, '.zed', 'debug.json'), '[]\n');
+		const settings = fakeSettingsStore({ sites: [dir], siteMeta: { [dir]: {} } });
+		const main = loadMain({ stubs: { ...silentLogging(), ...settings.stubs } });
+
+		await main.invoke('site:status', dir);
+		assert.equal((await main.invoke('git:unsubmitted-work', dir)).changedCount, 0);
+		fs.appendFileSync(path.join(dir, 'README.md'), 'my edit\n');
+		if (shape === 'gutenberg') fs.writeFileSync(path.join(dir, '.vscode', 'launch-example.json'), '{ "edited": true }\n');
+		const result = await main.invoke('git:get-patch', dir);
+		assert.equal(result.ok, true, result.error);
+		assert.match(result.patch, /my edit/);
+		assert.doesNotMatch(result.patch, /playground-xdebug-root/);
+		assert.doesNotMatch(result.patch, /launch\.json/);
+		assert.doesNotMatch(result.patch, /debug\.json/);
+		if (shape === 'gutenberg') assert.match(result.patch, /launch-example\.json/);
+	});
+}
 
 test('the patch panel can render a large added text file without overflowing the stack', async (t) => {
 	const dir = adoptedRepo(t, 'ipc-large-patch-');

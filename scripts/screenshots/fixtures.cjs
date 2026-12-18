@@ -143,10 +143,13 @@ const TICKET_PATCH = [
 // What Trac is said to answer when the card asks for the ticket itself: its
 // facts, and the patch attached to it. The real answer is read off the
 // ticket's page in a window of its own, past Trac's human-check, which is
-// why this was a picture only a person could set up.
+// why this was a picture only a person could set up. `checkedAt` is the time
+// the main process stamps a read with (#695), which the stand-in answers in
+// place of.
 const TICKET_FROM_TRAC = {
 	ok: true,
 	status: 'ok',
+	checkedAt: '2026-09-02T14:05:00.000Z',
 	ticket: {
 		summary: 'Inconsistent documentation for a filter',
 		status: 'reviewing',
@@ -202,6 +205,11 @@ async function standInForTheOutside(app) {
 		replace('github:account', () => ({ ok: true, login: null, configured: true, testMode: null }));
 		replace('github:sign-in', () => ({ ok: true, userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' }));
 		replace('github:sign-in-cancel', () => ({ ok: true }));
+		// Whether a number typed into the issue field is a pull request (#736):
+		// 86733 is one, and its description fixes #47401 (#748), as on GitHub.
+		replace('github:is-pull-request', (_e, _sitePath, id) => (Number(id) === 86733
+			? { ok: true, pullRequest: true, fixes: [47401] }
+			: { ok: true, pullRequest: false, fixes: [] }));
 		// An install is "started" and never ends, like the script.
 		replace('npm:install', async () => ({ installId: 'docs-fixture' }));
 		replace('npm:run-script', async () => ({ runId: 'docs-fixture' }));
@@ -213,6 +221,15 @@ async function standInForTheOutside(app) {
 			return { ok: true, url: serverUrl };
 		});
 		replace('url:open', () => true);
+		// The editors found on the machine are the same two in every picture,
+		// whatever is installed where the shots are taken.
+		replace('editor:list', () => ({
+			detected: [
+				{ id: 'vscode', name: 'Visual Studio Code', path: '/Applications/Visual Studio Code.app' },
+				{ id: 'phpstorm', name: 'PhpStorm', path: '/Applications/PhpStorm.app' }
+			],
+			names: { vscode: 'Visual Studio Code', cursor: 'Cursor', phpstorm: 'PhpStorm', sublime: 'Sublime Text', zed: 'Zed' }
+		}));
 	}, [LINKED_TICKET, LINKED_PULL_REQUESTS, TICKET_FROM_TRAC, SMTP_PORT, SERVER_URL, TICKET_PATCH]);
 }
 
@@ -437,4 +454,4 @@ function cleanFixtureSites() {
 	removeRepo(FIXTURE_ROOT);
 }
 
-module.exports = { standInForTheOutside, buildFixture, cleanFixtureSites, FIXTURE_ROOT, TICKET_FROM_TRAC, LINKED_PULL_REQUESTS, LINKED_TICKET, OTHER_TICKET, SUMMARY_FILE, SUMMARY_FIXED, FIXED_LINE, SUMMARY_TEST_FILE, SUMMARY_TEST };
+module.exports = { standInForTheOutside, buildFixture, cleanFixtureSites, FIXTURE_ROOT, TICKET_FROM_TRAC, LINKED_PULL_REQUESTS, LINKED_TICKET, OTHER_TICKET, SUMMARY_FILE, SUMMARY_FIXED, FIXED_LINE, SUMMARY_TEST_FILE, SUMMARY_TEST, SERVER_URL, SMTP_PORT };

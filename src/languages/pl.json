@@ -1,5 +1,5 @@
 {
-	"translation-revision-date": "2026-10-09 11:00:11+0000",
+	"translation-revision-date": "2026-12-03 23:17:02+0000",
 	"generator": "GlotPress/4.1.0",
 	"domain": "messages",
 	"locale_data": {
@@ -9,6 +9,320 @@
 				"plural-forms": "nplurals=3; plural=(n == 1) ? 0 : ((n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2);",
 				"lang": "pl"
 			},
+			"Sublime Text": [
+				"Sublime Text"
+			],
+			"Press the Debugger’s play button, choose “Listen for Xdebug”, then press play again. Set a breakpoint, and load the site.": [],
+			"Copy project file": [
+				"Kopiuj plik projektu"
+			],
+			"Save this in the site’s folder as <code>xdebug.sublime-project</code>, and open it with <b>Project → Open Project</b>:": [
+				"Zapisz to w katalogu witryny jako <code>xdebug.sublime-project</code> i otwórz za pomocą <b>Projekt → Otwórz projekt</b>:"
+			],
+			"Sublime Text debugs PHP with the <b>Debugger</b> package and its PHP adapter, which needs Node.js. If you haven’t set them up, follow the <link>Debugger package’s setup guide</link>.": [
+				"Sublime Text obsługuje debugowanie kodu PHP za pomocą pakietu <b>Debugger</b> i jego adaptera PHP, które wymagają Node.js. Jeśli jeszcze ich nie skonfigurowałeś, skorzystaj z <link>instrukcji konfiguracji pakietu Debugger</link>."
+			],
+			"Set up Xdebug for %s": [
+				"Skonfiguruj Xdebug dla %s"
+			],
+			"Link #%d": [],
+			"#%1$d is a pull request. It fixes %2$s. Link that issue instead, or use Check out a pull request to test it.": [],
+			"#%d is a pull request, not an issue, and its description does not say which issue here it fixes. To test it, use Check out a pull request.": [
+				"#%d to pull request, a nie zgłoszenie, i w jego opisie nie ma informacji, które z tutejszych zgłoszeń naprawia. Aby to przetestować, użyj opcji „Sprawdź pull request”."
+			],
+			"What “Open in” in the site’s menu and the files under “Changed files” open in, and which editor’s Xdebug setup the site’s details offer. With “Ask each time”, or an editor that is no longer installed, the app asks which to use.": [],
+			"Zed": [
+				"Zed"
+			],
+			"PhpStorm": [
+				"PhpStorm"
+			],
+			"Cursor": [
+				"Cursor"
+			],
+			"VS Code": [
+				"VS Code"
+			],
+			"Xdebug is turned on, but this site started before that. Restart the server to use it.": [
+				"Xdebug jest włączony, ale ta witryna została uruchomiona wcześniej. Uruchom ponownie serwer, aby z niego skorzystać."
+			],
+			"This site started without Xdebug because another site’s server had it. Restart the server to use it.": [
+				"Ta witryna uruchomiła się bez Xdebug, ponieważ był on już uruchomiony na serwerze innej witryny. Uruchom ponownie serwer, aby z niego skorzystać."
+			],
+			"Xdebug is on for %s. Stop that site’s server, then restart this one to use it here.": [
+				"Xdebug jest włączony dla %s. Zatrzymaj serwer tej witryny, a następnie uruchom ponownie ten, aby użyć go tutaj."
+			],
+			"Xdebug is still on for this site until you restart the server.": [
+				"Xdebug nadal jest włączony dla tej witryny, dopóki nie uruchomisz ponownie serwera."
+			],
+			"Absolute path on the server": [
+				"Absolutna ścieżka na serwerze"
+			],
+			"File/Directory": [
+				"Plik/Katalog"
+			],
+			"Port": [
+				"Port"
+			],
+			"Host": [
+				"Serwer"
+			],
+			"Cancel the development server start": [
+				"Anuluj uruchamianie serwera deweloperskiego"
+			],
+			"Dev server start cancelled.": [
+				"Uruchamianie serwera deweloperskiego anulowane."
+			],
+			"Copy debug.json": [
+				"Kopiuj debug.json"
+			],
+			"Open the site’s folder, and put this in <code>.zed/debug.json</code>:": [
+				"Otwórz katalog witryny i umieść to w <code>.zed/debug.json</code>:"
+			],
+			"Run <b>zed: extensions</b> from the command palette, and install <b>PHP</b>. Its Xdebug adapter is what Zed debugs PHP with.": [
+				"Uruchom opcję <b>zed: extensions</b> z palety poleceń i zainstaluj <b>PHP</b>. Adapter Xdebug służy programowi Zed do debugowania kodu PHP."
+			],
+			"In <b>Run and Debug</b>, start “Listen for Xdebug”, set a breakpoint, and load the site.": [
+				"W <b>Uruchom i debuguj</b> uruchom opcję „Listen for Xdebug”, ustaw punkt przerwania i wczytaj witrynę."
+			],
+			"Copy launch.json": [
+				"Kopiuj launch.json"
+			],
+			"Open the site’s folder, and put this in <code>.vscode/launch.json</code>:": [
+				"Otwórz katalog witryny i umieść to w <code>.vscode/launch.json</code>:"
+			],
+			"Install the <b>PHP Debug</b> extension by Xdebug.": [
+				"Zainstaluj rozszerzenie <b>PHP Debug</b> od Xdebug."
+			],
+			"Every site’s server sends Xdebug to port %d, so only one running site has Xdebug at a time: the first one started with it.": [
+				"Serwer każdej witryny wysyła dane z Xdebug na port %d, więc w danym momencie tylko jedna uruchomiona witryna korzysta z Xdebug: ta, która została uruchomiona jako pierwsza."
+			],
+			"Couldn’t copy to clipboard.": [
+				"Nie można skopiować do schowka."
+			],
+			"Copied to clipboard": [
+				"Skopiowano do schowka"
+			],
+			"If the site starts on another port, PhpStorm asks which server it is; update the Host above.": [
+				"Jeśli witryna uruchamia się na innym porcie, PhpStorm zapyta, o jaki serwer chodzi; zaktualizuj pole „Host” powyżej."
+			],
+			"Set up %s": [
+				"Skonfiguruj %s"
+			],
+			"Turn on <b>Run → Start Listening for PHP Debug Connections</b>, set a breakpoint, and load the site.": [
+				"Włącz <b>Uruchom → Rozpocznij nasłuchiwanie połączeń debugowania PHP</b>, ustaw punkt przerwania i wczytaj witrynę."
+			],
+			"In <b>Settings → PHP → Servers</b>, add a server with Xdebug as its debugger, turn on “Use path mappings”, and enter:": [
+				"W <b>Ustawienia → PHP → Serwery</b> dodaj serwer z Xdebug jako swoim debuggerem, włącz „Użyj mapowań ścieżek” i wpisz:"
+			],
+			"In <b>Settings → PHP → Debug</b>, make sure Debug port includes %d, and turn off both “Force break at first line” options.": [
+				"W <b>Ustawienia → PHP → Debugowanie</b> upewnij się, że w polu „Port debugowania” jest wpisane %d, i wyłącz obie opcje „Wymuś przerwanie na pierwszej linii”."
+			],
+			"If Zed says no debug tasks were found, the PHP extension is not installed.": [
+				"Jeśli Zed wyświetli komunikat, że nie znaleziono żadnych zadań debugowania, to znaczy, że rozszerzenie PHP nie jest zainstalowane."
+			],
+			"Run <b>debugger: start</b> from the command palette, choose “Listen for Xdebug”, set a breakpoint, and load the site.": [
+				"Uruchom <b>debugger: start</b> z palety poleceń, wybierz opcję „Listen for Xdebug”, ustaw punkt przerwania i wczytaj witrynę."
+			],
+			"Set up Xdebug for your editor": [
+				"Skonfiguruj Xdebug dla swojego edytora"
+			],
+			"Stop on breakpoints in VS Code. Slows every request, so leave it off unless you are debugging. The site’s details show how to connect.": [
+				"Zatrzymuj się na punktach przerwania w VS Code. Spowalnia to każde żądanie, więc lepiej to wyłącz, chyba że właśnie debugujesz. W szczegółach strony znajdziesz instrukcję, jak się połączyć."
+			],
+			"Step debugging (Xdebug)": [
+				"Debugowanie krok po kroku (Xdebug)"
+			],
+			"Choose one of the editors the app found.": [],
+			"Open in %s": [
+				"Otwórz w: %s"
+			],
+			"Ask each time": [
+				"Pytaj za każdym razem"
+			],
+			"Until you choose another editor, “Open in” and the files under “Changed files” ask which to use.": [
+				"Dopóki nie wybierzesz innego edytora, opcja „Otwórz w” oraz pliki w sekcji „Zmienione pliki” będą pytać, którego edytora użyć."
+			],
+			"%s is no longer installed": [
+				"%s nie jest już zainstalowany"
+			],
+			"Code editor": [
+				"Edytor kodu"
+			],
+			"Could not keep that editor.": [
+				"Nie można było zachować tego edytora."
+			],
+			"Could not look for editors on this machine, so none can be chosen here.": [
+				"Nie udało się znaleźć edytorów na tym komputerze, więc nie można tu nic wybrać."
+			],
+			"e.g. 71210": [
+				"np. 71210"
+			],
+			"e.g. 9000": [
+				"np. 9000"
+			],
+			"Your edits to %1$d file stay with ticket #%2$d and come back when you return to it.": [
+				"Zmiany w %1$d pliku są zapisane przy zgłoszeniu nr %2$d i pojawią się ponownie, gdy do niego wrócisz.",
+				"Zmiany w %1$d plikach są zapisane przy zgłoszeniu nr %2$d i pojawią się ponownie, gdy do niego wrócisz.",
+				"Zmiany w %1$d plikach są zapisane przy zgłoszeniu nr %2$d i pojawią się ponownie, gdy do niego wrócisz."
+			],
+			"Your edits to %1$d file stay with ticket #%2$d and come back when you revert this PR.": [
+				"Zmiany w %1$d pliku pozostaną przy zgłoszeniu nr %2$d i zostaną przywrócone, gdy cofniesz ten PR.",
+				"Zmiany w %1$d plikach pozostaną przy zgłoszeniu nr %2$d i zostaną przywrócone, gdy cofniesz ten PR.",
+				"Zmiany w %1$d plikach pozostaną przy zgłoszeniu nr %2$d i zostaną przywrócone, gdy cofniesz ten PR."
+			],
+			"Your edits to %1$d file stay with issue #%2$d and come back when you return to it.": [],
+			"Your edits to %1$d file stay with issue #%2$d and come back when you revert this PR.": [],
+			"Attachment (%d)": [
+				"%d załącznik",
+				"%d załączniki",
+				"%d załączników"
+			],
+			"Other attachment (%d)": [
+				"%d inny załącznik",
+				"%d inne załączniki",
+				"%d innych załączników"
+			],
+			"Closed PR (%d)": [],
+			"Other closed PR (%d)": [],
+			"Open PR (%d)": [],
+			"Other open PR (%d)": [],
+			"Could not download the latest trunk, so this list may also include changes from trunk that are not part of this pull request.": [],
+			"That file could not be read: %s": [
+				"Nie można było odczytać tego pliku: %s"
+			],
+			"That file is not in the site. The change may have deleted it.": [
+				"Ten plik nie znajduje się na witrynie. Zmiana mogła go usunąć."
+			],
+			"Changed files": [
+				"Zmienione pliki"
+			],
+			"You created this file": [
+				"Utworzyłeś ten plik"
+			],
+			"You edited this file": [
+				"Edytowałeś ten plik"
+			],
+			"Revert %s": [
+				"Przywróć %s"
+			],
+			"Discard your changes?": [
+				"Odrzucić twoje zmiany?"
+			],
+			"PR #%d stays checked out.": [],
+			"The applied patch %s is removed too, because the app can’t put it back.": [
+				"Zastosowana poprawka %s jest również usuwana, ponieważ aplikacja nie może jej przywrócić."
+			],
+			"The patch %s stays applied.": [
+				"Poprawka %s pozostaje aktywna."
+			],
+			"Your edits to %d file are removed.": [],
+			"There are no edits of yours to discard.": [
+				"Nie ma żadnych twoich zmian do odrzucenia."
+			],
+			"Your changes were discarded, but %s could not be put back, so it is no longer applied.": [
+				"Twoje zmiany zostały odrzucone, ale nie udało się przywrócić %s, więc nie są już zastosowane."
+			],
+			"Your changes were discarded.": [
+				"Twoje zmiany zostały odrzucone."
+			],
+			"Your changes to it are removed.": [
+				"Twoje zmiany w tym pliku zostały usunięte."
+			],
+			"%s deleted.": [
+				"%s usunięto."
+			],
+			"Delete file": [
+				"Usuń plik"
+			],
+			"You created this file.": [
+				"Utworzyłeś ten plik."
+			],
+			"From PR #%d": [
+				"Z PR nr %d"
+			],
+			"From the patch": [],
+			"Could not revert the file: %s": [
+				"Nie można było przywrócić pliku: %s"
+			],
+			"%s reverted.": [
+				"%s przywrócono."
+			],
+			"Revert file": [
+				"Przywróć plik"
+			],
+			"Revert %s?": [
+				"Przywrócić %s?"
+			],
+			"Your edits to it are removed, and it goes back to how the patch left it.": [
+				"Twoje zmiany zostały usunięte, a plik wrócił do stanu, w jakim zastała go ta poprawka."
+			],
+			"Your edits to it are removed, and it goes back to how PR #%d has it.": [
+				"Twoje zmiany zostały usunięte, a wersja powróciła do stanu sprzed PR #%d."
+			],
+			"Could not revert %1$s, so it was left as it was: %2$s": [
+				"Nie można było przywrócić %1$s, więc pozostawiono to bez zmian: %2$s"
+			],
+			"Could not revert %1$s (%2$s), and could not put it back as it was, so your changes to it may be lost: %3$s": [
+				"Nie można było przywrócić %1$s (%2$s) ani przywrócić go do poprzedniego stanu, więc zmiany w nim mogą zostać utracone: %3$s"
+			],
+			"%s has no changes to revert.": [
+				"%s nie ma żadnych zmian do cofnięcia."
+			],
+			"The app did not keep a copy of the patch, so it cannot put %s back as the patch left it.": [],
+			"%s is as the patch left it, so there is nothing of yours to revert.": [],
+			"The patch renames %s, so it can only go back with the whole patch. Use Discard your changes instead.": [],
+			"No dev server output yet. What it prints as it starts and runs — including any error that stops it — appears here.": [
+				"Na razie nie ma żadnych wyników z serwera deweloperskiego. To, co wyświetla się podczas uruchamiania i działania — w tym wszelkie błędy, które powodują zatrzymanie programu — pojawia się tutaj."
+			],
+			"Opened": [
+				"Otwarte"
+			],
+			"Milestone": [
+				"Kamień milowy"
+			],
+			"Component": [
+				"Komponent"
+			],
+			"Type": [
+				"Typ"
+			],
+			"Read from Trac %s": [
+				"Odczyt z Trac %s"
+			],
+			"Review and submit": [
+				"Sprawdź i wyślij"
+			],
+			"Review changes": [
+				"Przejrzyj zmiany"
+			],
+			"They stay with this pull request's local copy when you revert this PR.": [
+				"Gdy cofniesz ten pull request, pozostaną one w lokalnej kopii tego pull requestu."
+			],
+			"%1$d unsubmitted change for ticket #%2$s": [
+				"%1$d niezgłoszonych zmian dla zgłoszenia nr %2$s",
+				"%1$d niezgłoszone zmiany dla zgłoszenia nr %2$s",
+				"%1$d niezgłoszonych zmian dla zgłoszenia nr %2$s"
+			],
+			"%1$d unsubmitted change for issue #%2$s": [
+				"%1$d niezgłoszona zmiana dotycząca zgłoszenia nr %2$s",
+				"%1$d niezgłoszone zmiany dotyczące zgłoszenia nr %2$s",
+				"%1$d niezgłoszonych zmian dotyczących zgłoszenia nr %2$s"
+			],
+			"Unsubmitted changes for ticket #%s": [
+				"Niezgłoszone zmiany dotyczące zgłoszenia nr %s"
+			],
+			"Unsubmitted changes for issue #%s": [
+				"Niezgłoszone zmiany dotyczące zgłoszenia nr %s"
+			],
+			"%1$d change on top of PR #%2$d": [
+				"%1$d zmiana w ramach PR nr %2$d",
+				"%1$d zmiany w ramach PR nr %2$d",
+				"%1$d zmian w ramach PR nr %2$d"
+			],
+			"Changes on top of PR #%d": [
+				"Zmiany wprowadzone w ramach PR nr %d"
+			],
 			"the Window menu: make the window fill the screen, or back\u0004Zoom": [
 				"Powiększ"
 			],
@@ -39,40 +353,108 @@
 			"Text Replacement": [
 				"Zastąpienie tekstu"
 			],
-			"Smart Dashes": [],
-			"Smart Quotes": [],
-			"Show Substitutions": [],
-			"Substitutions": [],
-			"Paste and Match Style": [],
-			"Paste": [],
-			"Cut": [],
-			"Redo": [],
-			"Undo": [],
-			"Edit": [],
-			"Quit": [],
-			"Exit": [],
-			"Close Window": [],
-			"File": [],
-			"Quit %s": [],
-			"Show All": [],
-			"Hide Others": [],
-			"Hide %s": [],
-			"Services": [],
-			"About %s": [],
-			"Toggle Developer Tools": [],
-			"Help": [],
-			"Bring All to Front": [],
-			"Minimize": [],
-			"Window": [],
-			"Toggle Full Screen": [],
-			"Zoom Out": [],
-			"Zoom In": [],
-			"Actual Size": [],
-			"Force Reload": [],
-			"Reload": [],
-			"View": [],
-			"Select All": [],
-			"Delete": [],
+			"Smart Dashes": [
+				"Inteligentne myślniki"
+			],
+			"Smart Quotes": [
+				"Inteligentne cudzysłowy"
+			],
+			"Show Substitutions": [
+				"Pokaż zamienniki"
+			],
+			"Substitutions": [
+				"Zamienniki"
+			],
+			"Paste and Match Style": [
+				"Wklej i dopasuj styl"
+			],
+			"Paste": [
+				"Wklej"
+			],
+			"Cut": [
+				"Wytnij"
+			],
+			"Redo": [
+				"Ponów"
+			],
+			"Undo": [
+				"Cofnij"
+			],
+			"Edit": [
+				"Edytuj"
+			],
+			"Quit": [
+				"Opuść"
+			],
+			"Exit": [
+				"Wyjdź"
+			],
+			"Close Window": [
+				"Zamknij okno"
+			],
+			"File": [
+				"Plik"
+			],
+			"Quit %s": [
+				"Opuść %s"
+			],
+			"Show All": [
+				"Pokaż wszystko"
+			],
+			"Hide Others": [
+				"Ukryj inne"
+			],
+			"Hide %s": [
+				"Ukryj %s"
+			],
+			"Services": [
+				"Usługi"
+			],
+			"About %s": [
+				"Informacje o %s"
+			],
+			"Toggle Developer Tools": [
+				"Przełącz narzędzia programisty"
+			],
+			"Help": [
+				"Pomoc"
+			],
+			"Bring All to Front": [
+				"Przenieś wszystko na wierzch"
+			],
+			"Minimize": [
+				"Minimalizuj"
+			],
+			"Window": [
+				"Okno"
+			],
+			"Toggle Full Screen": [
+				"Przełącz na pełny ekran"
+			],
+			"Zoom Out": [
+				"Pomniejsz"
+			],
+			"Zoom In": [
+				"Powiększ"
+			],
+			"Actual Size": [
+				"Rozmiar rzeczywisty"
+			],
+			"Force Reload": [
+				"Wymuś przeładowanie"
+			],
+			"Reload": [
+				"Przeładuj"
+			],
+			"View": [
+				"Zobacz"
+			],
+			"Select All": [
+				"Zaznacz wszystko"
+			],
+			"Delete": [
+				"Usuń"
+			],
 			"Choose folder…": [
 				"Wybierz folder…"
 			],
@@ -476,9 +858,6 @@
 			"From:": [
 				"Od:"
 			],
-			"You have unsubmitted changes for issue #%s. You can <review>review and submit</review> or <discard>discard your changes</discard>.": [
-				"Masz niezapisane zmiany dla zgłoszenia #%s. Możesz <review>przejrzeć i zapisać</review> lub <discard>odrzucić swoje zmiany</discard>."
-			],
 			"You have %1$d change on top of PR #%2$d. You can <review>review them</review> or <discard>discard your changes</discard>. They stay with this pull request's local copy when you revert this PR.": [
 				"Masz %1$d zmianę dodatkowo do PR #%2$d. Możesz <review>ją przejrzeć</review> lub <discard>odrzucić swoje zmiany</discard>. Pozostaną one w lokalnej kopii tego żądania ściągnięcia, gdy przywrócisz ten PR.",
 				"Masz %1$d zmiany dodatkowo do PR #%2$d. Możesz <review>je przejrzeć</review> lub <discard>odrzucić swoje zmiany</discard>. Pozostaną one w lokalnej kopii tego żądania ściągnięcia, gdy przywrócisz ten PR.",
@@ -508,19 +887,6 @@
 			],
 			"You have changes not assigned to any issue. You can <review>create and save a patch</review> or <discard>discard your changes</discard>.": [
 				"Masz zmiany nieprzypisane do żadnego problemu. Możesz <review>utworzyć i zapisać łatkę</review> lub <discard>odrzucić swoje zmiany</discard>."
-			],
-			"You have %1$d unsubmitted change for ticket #%2$s. You can <review>review and submit</review> or <discard>discard your changes</discard>.": [
-				"Masz %1$d niezgłoszoną zmianę dla zgłoszenia #%2$s. Możesz <review>przejrzeć i przesłać</review> lub <discard>odrzucić swoje zmiany</discard>.",
-				"Masz %1$d niezgłoszonych zmian dla zgłoszenia #%2$s. Możesz <review>przejrzeć i przesłać</review> lub <discard>odrzucić swoje zmiany</discard>.",
-				"Masz %1$d niezgłoszonych zmian dla zgłoszenia #%2$s. Możesz <review>przejrzeć i przesłać</review> lub <discard>odrzucić swoje zmiany</discard>."
-			],
-			"You have %1$d unsubmitted change for issue #%2$s. You can <review>review and submit</review> or <discard>discard your changes</discard>.": [
-				"Masz %1$d niezgłoszoną zmianę dla zgłoszenia #%2$s. Możesz <review>przejrzeć i zgłosić</review> lub <discard>odrzucić swoje zmiany</discard>.",
-				"Masz %1$d niezgłoszonych zmian dla zgłoszenia #%2$s. Możesz <review>przejrzeć i zgłosić</review> lub <discard>odrzucić swoje zmiany</discard>.",
-				"Masz %1$d niezgłoszonych zmian dla zgłoszenia #%2$s. Możesz <review>przejrzeć i zgłosić</review> lub <discard>odrzucić swoje zmiany</discard>."
-			],
-			"You have unsubmitted changes for ticket #%s. You can <review>review and submit</review> or <discard>discard your changes</discard>.": [
-				"Masz niezgłoszone zmiany dla zgłoszenia #%s. Możesz <review>przejrzeć i zgłosić</review> lub <discard>odrzucić swoje zmiany</discard>."
 			],
 			"This ticket has no recorded starting point, so the app cannot move its work onto the current trunk.": [
 				"To zgłoszenie nie ma zarejestrowanego punktu początkowego, więc aplikacja nie mogła przenieść swojej pracy na obecny trunk."
@@ -2126,8 +2492,8 @@
 			"Saved to %s": [
 				"Zapisano w %s"
 			],
-			"Discard all changes": [
-				"Odrzuć wszystkie zmiany"
+			"Discard your changes": [
+				"Odrzuć swoje zmiany"
 			],
 			"(<discard />)": [
 				"(<discard />)"
@@ -2489,20 +2855,11 @@
 			"Save Patch for Handoff": [
 				"Zapisz łatkę do przekazania"
 			],
-			"Toggle Email": [
-				"Włącz/wyłącz e-mail"
-			],
 			"Email": [
 				"E-mail"
 			],
-			"Toggle Logs": [
-				"Przełącz logi"
-			],
 			"Logs": [
 				"Logi"
-			],
-			"Toggle Terminal": [
-				"Przełącz terminal"
 			],
 			"Terminal": [
 				"Terminal"
@@ -2512,15 +2869,6 @@
 			],
 			"Merged": [
 				"Połączono"
-			],
-			"Opened %s": [
-				"Otwarto %s"
-			],
-			"Milestone: %s": [
-				"Kamień milowy: %s"
-			],
-			"Component: %s": [
-				"Komponent: %s"
 			],
 			"No pull requests cite this ticket yet.": [
 				"Żadne żądania ściągnięcia nie odwołują się jeszcze do tego zgłoszenia."
@@ -2733,9 +3081,6 @@
 			],
 			"Starting…": [
 				"Uruchamianie…"
-			],
-			"Starting development server…": [
-				"Uruchamianie serwera deweloperskiego…"
 			],
 			"Server starting…": [
 				"Serwer uruchamia się…"
@@ -2960,8 +3305,8 @@
 			"Linked pull requests": [
 				"Powiązane pull requesty"
 			],
-			"Keywords:": [
-				"Słowa kluczowe:"
+			"Keywords": [
+				"Słowa kluczowe"
 			],
 			"Apply…": [
 				"Zastosuj…"

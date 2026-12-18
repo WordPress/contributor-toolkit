@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. Tool-neutral and c
 
 ## Where things are, whatever agent you use
 
-Two files, and neither is specific to one tool despite what their paths suggest:
+Three things, none of them specific to one tool despite what their paths suggest:
 
 **The review standard** — [`.github/instructions/code-review.instructions.md`](.github/instructions/code-review.instructions.md). The five dimensions, this project's invariants, the procedure to run them, and the reporting format. Read it directly if your agent has not already.
 
@@ -15,11 +15,13 @@ It sits under `.github/instructions/` because Copilot code review reads that dir
 - [`.claude/skills/self-review/`](.claude/skills/self-review/) — Claude Code and Copilot. In Claude Code it is `/self-review`.
 - [`.agents/skills/self-review/`](.agents/skills/self-review/) — the Agent Skills open-standard path that Command Code and others scan.
 
-Both are pointers to the one instructions file, not copies of the standard. If your agent looks somewhere else again (`.github/skills/`, `.cursor/skills/`, `.codex/skills/`, or its own convention), add a wrapper there or skip it entirely and follow the instructions file — that is where all the content lives. The wrapper only adds two things: run the judgement pass in a fresh context, and report without touching GitHub.
+Both are pointers to the one instructions file, not copies of the standard. If your agent looks somewhere else again (`.github/skills/`, `.cursor/skills/`, `.codex/skills/`, or its own convention), add a wrapper there or skip it entirely and follow the instructions file — that is where all the content lives. The review wrapper only adds two things: run the judgement pass in a fresh context, and report without touching GitHub.
 
 In Codex, `/review` is the built-in user-facing review command. Whenever `/review` runs, read and follow [`.github/instructions/code-review.instructions.md`](.github/instructions/code-review.instructions.md) in full as the review standard. `self-review` is the local skill name, not a Codex command; do not tell users to invoke `self-review`.
 
 There is deliberately no per-tool copy of the *standard*. A wrapper is a few lines that defer to it; duplicating the standard itself is the thing to avoid — if you find yourself doing that, fix the pointer, not the number of copies.
+
+**Releasing** — [`RELEASING.md`](RELEASING.md) is the procedure. The `release` skill wraps it the same way, in [`.claude/skills/release/`](.claude/skills/release/) (`/release X.Y.Z` in Claude Code) and [`.agents/skills/release/`](.agents/skills/release/). The wrapper adds the stops before each public step and leaves the merge to the person unless they ask it to merge.
 
 ## What this is
 
@@ -38,6 +40,20 @@ CodeRabbit reviews a pull request against the same file when asked with `@codera
 Once the pull request is open and out of draft, read the CodeRabbit check's message, not its state: the check reads `pass` when the review was rate limited or otherwise did not run. If it did not run, the pre-PR review is the review of record. Say so in the pull request's review outcome, with the head it covered, and if the head has moved since, run the review again on the new head rather than carrying the earlier result forward.
 
 That file carries the procedure as well as the standard. Follow it rather than improvising a review.
+
+### Branch names follow Gutenberg's convention
+
+Name a branch `[type]/[change]`, the convention in [Gutenberg's Git workflow](https://github.com/WordPress/gutenberg/blob/trunk/docs/contributors/code/git-workflow.md#branch-naming): a prefix for the kind of change, then a short description in lowercase words joined by hyphens. When the branch is for an issue, put its number first in the description.
+
+- `add/` adds a new feature.
+- `try/` is an experiment, a feature added tentatively.
+- `update/` changes an existing feature.
+- `remove/` removes an existing feature.
+- `fix/` fixes an existing issue.
+
+For example, `fix/736-pr-number-in-issue-field` or `add/sidebar-context-menu`. Release branches are the one exception: `release/X.Y` for a version's line branch and `release/X.Y.Z` for each release cut from it, as [RELEASING.md](RELEASING.md) says. A change brought to a line branch is named like any other, with the line's version last, such as `fix/736-pr-number-in-issue-field-2.2`. A fix for a version that has a line branch lands on trunk first, then goes to the line branch as a cherry-pick in a second pull request, as [RELEASING.md](RELEASING.md#fixes-for-a-version-that-has-a-line-branch) says.
+
+Do not push a branch under any other name. A name made up of a username and an issue title cut off part-way, which some worktree tools generate, is renamed to this shape before the first push.
 
 ### A pull request you did not open belongs to its author
 
@@ -69,7 +85,7 @@ Write it for someone who did not write the change and does not know where the bu
 - **Numbered steps naming what to click**, in the words on screen.
 - **The expected result after each step that has one**, stated so it can come out false. "The patch contains only `wp-login.php`" — not "the patch looks right".
 - **What must NOT have happened.** Most of this project's regressions are silent: work quietly discarded, `node_modules` quietly rebuilt, a patch quietly missing a file. Name the thing that would be easy not to notice.
-- **The platforms it needs.** Default to "any" and say so; call out macOS or Windows explicitly when the change touches paths, spawning, line endings, or signing. Buildkite builds signed artifacts for every branch with an open PR, so a reviewer can test on a real machine without building — check the build matches the current head commit, since force-pushing invalidates earlier ones.
+- **The platforms it needs.** Default to "any" and say so; call out macOS or Windows explicitly when the change touches paths, spawning, line endings, or signing. Buildkite builds artifacts for every branch with an open PR, so a reviewer can test on a real machine without building. The Windows installer is unsigned unless someone unblocks **Sign the Windows build?**, so say so when the change needs a signed one. Check the build matches the current head commit, since force-pushing invalidates earlier ones.
 - **What cannot be tested by hand, and why.** An honest "the mid-switch recovery needs a checkout to fail part-way, which I could not stage" is worth more than silence.
 
 **A journey can carry this section, and when one does, do not also write out the clicks.** "A green test suite does not replace it" is about the unit suite, which never opens a window; a layer-4 journey drives the same app through the same flow a person would, on both platforms, on every non-draft pull request. So when the change is covered by a journey that walks the reported path, name that journey and the command that runs it, say it is red without the change, and spend the section on what the journey cannot reach instead — a real `wordpress-develop` clone, an `npm install` that takes minutes, an OS dialog, a Windows path with a space. A bug that lives in none of those is one a person does not need to reproduce by hand. Writing the journey is the better use of the same effort, and [TESTING.md](TESTING.md) says which ones belong in the default suite.
@@ -91,6 +107,8 @@ Line breaks still mean something everywhere else, and none of this touches them:
 See `package.json` scripts. To run a single test file (not exposed as a script): `node --test tests/unit/azure-sign.test.cjs`.
 
 Do not run Electron or E2E tests from a worktree without its own `node_modules`. Install dependencies in that worktree first, and do not rely on `NODE_PATH` from another worktree for Electron tests.
+
+Run the E2E journeys locally with `npm run test:e2e:hidden`, which sets `TOOLKIT_HIDE_WINDOWS=1` on every platform, so the app does not take the screen and the focus from the person at the machine. [TESTING.md](TESTING.md) says what a hidden run cannot see.
 
 Prefer the simplest fix for reproducible user-facing failures. Do not add defensive state or branches for hypothetical edge cases unless a test demonstrates a realistic path.
 
@@ -114,6 +132,6 @@ When asked to add an existing pull request to an existing stack, preserve its co
 
 ## Signing & CI
 
-- **Buildkite builds signed Windows, Linux and macOS artifacts for every branch that has an open PR.** So a branch is testable on a real machine without building locally — and for a stacked PR, the artifact from the topmost branch exercises the whole stack. Force-pushing a branch invalidates earlier artifacts: check the build corresponds to the current head commit before testing.
-- Windows signing (Azure Trusted Signing via `scripts/azure-sign.cjs`) is skipped automatically when its required env vars aren't set — this is intentional for local dev, not a bug.
+- **Buildkite builds Windows, Linux and macOS artifacts for every branch that has an open PR.** macOS is always signed. Windows is signed on trunk and `release/*`; on any other branch the installer is unsigned until someone unblocks **Sign the Windows build?**, because Azure bills each signature; the signed installer is then on the **Windows Build (signed)** job. So a branch is testable on a real machine without building locally — and for a stacked PR, the artifact from the topmost branch exercises the whole stack. Force-pushing a branch invalidates earlier artifacts: check the build corresponds to the current head commit before testing.
+- Windows signing (Azure Trusted Signing via `scripts/azure-sign.cjs`) is skipped automatically when its required env vars aren't set — this is intentional for local dev and for unsigned PR builds, not a bug. `.buildkite/commands/build_windows.ps1` fails a trunk or `release/*` build that would skip it.
 - macOS signing/notarization uses fastlane + match against Automattic's Developer ID; `verify_code_signing` lane must pass before shipping.

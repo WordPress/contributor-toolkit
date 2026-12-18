@@ -152,6 +152,21 @@ body {
   background: transparent;
 }
 
+/* A context menu needs a real trigger for the menu library's positioning and
+   focus contract. This one is only its one-pixel anchor at the requested
+   point; the site entry remains the control a contributor presses. */
+.site-context-menu-trigger {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* One line, the dots then the name, cut with an ellipsis when the name is
    too long. The dots are inline boxes and not flex items so that
    `vertical-align: middle` can place them: it centres a box on the parent's
@@ -314,12 +329,17 @@ body {
 
 /* It stays in view while the cards scroll past it, as long as it fits in
    what is in view; taller than that, the component lets it go. */
+/* The slot clips at both its edges, so the details keep room inside them on
+   each side for a focus ring, which is drawn outside what has the focus, at
+   most twice the ring's width: a button at either edge, such as the
+   Debugging row's, came back with its ring cut off (#723). */
 .dashboard-sidebar {
   position: sticky;
   top: 0;
   width: var(--dashboard-sidebar-width);
   min-width: 0;
   box-sizing: border-box;
+  padding-inline: calc(2 * var(--wpds-border-width-focus));
   transform: translateX(0);
   transition: transform var(--wpds-motion-duration-lg)
     var(--wpds-motion-easing-expressive);
@@ -402,6 +422,69 @@ body {
 .sidebar-link {
   color: var(--wpds-color-foreground-content-neutral-weak);
 }
+
+/* "Changed files" (#669): each group a tree drawn as a table, one row a
+   folder or a file, each indented by the depth its row already tells a
+   screen reader. A file's revert button is in a cell of its own at the end. */
+.affected-files {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.affected-files tr {
+  --affected-files-level: attr(aria-level type(<integer>), 1);
+}
+
+/* Each cell keeps room on both sides for a focus ring, which is drawn
+   outside what has the focus, at most twice the ring's width: the details'
+   slot clips at both its edges, and a ring there came back cut off. */
+.affected-files td {
+  --affected-files-ring-room: calc(2 * var(--wpds-border-width-focus));
+  padding-block: var(--wpds-dimension-padding-xs);
+  padding-inline: calc((var(--affected-files-level) - 1) * var(--wpds-dimension-padding-lg) + var(--affected-files-ring-room)) var(--affected-files-ring-room);
+  vertical-align: top;
+}
+
+.affected-files td.affected-files-revert-cell {
+  width: 1px;
+  padding-inline: var(--wpds-dimension-padding-xs) var(--affected-files-ring-room);
+}
+
+.affected-files-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wpds-dimension-gap-xs);
+}
+
+/* On the name's first line when a long one wraps. */
+.affected-files-icon {
+  flex-shrink: 0;
+  margin-block-start: 0.2em;
+}
+
+/* A folder: the whole row is the button that opens and closes it, in the
+   text's colour rather than a button's. Named with the link's own class,
+   which would otherwise make it inline. */
+.link-button.affected-files-folder {
+  display: flex;
+  color: inherit;
+}
+
+/* A file: a button drawn as a link, which the browser does not underline
+   the way it does an <a>. */
+.affected-file {
+  text-decoration-line: underline;
+}
+
+/* The pencil or plus after a file's name (#669), on the name's first line
+   when a long one wraps, like the page icon. */
+.affected-file-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-block-start: 0.2em;
+  color: var(--wpds-color-foreground-content-neutral-weak);
+}
+
 
 .sidebar-empty-state {
   box-sizing: border-box;
@@ -491,7 +574,14 @@ body {
   }
 }
 
+/* The footer is one line, whatever its language: a label broken across two
+   makes it taller and takes the height from the tray above. The trays'
+   buttons are labelled where there is room for every label (#691). Short
+   of it, at the window's smallest with the sites list open or in a longer
+   language, they are their icons, and each keeps its name for a screen
+   reader, since the label is clipped and not removed. */
 .app-footer {
+  container: app-footer / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -513,14 +603,30 @@ body {
   gap: var(--wpds-dimension-gap-md);
 }
 
+.app-footer-actions,
+.app-footer-meta {
+  white-space: nowrap;
+}
+
+@container app-footer (max-width: 620px) {
+  .app-footer-tray-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* A tray's button, and on the Logs button's corner the count of lines not
    yet seen (#558). The count is over the button's corner and not beside the
    button, so that its coming and going moves nothing. It starts at the
-   footer's top edge and is one line of text tall, which ends it where the
-   icons' drawing begins: however wide it is, it is clear of what they draw,
-   this button's and the next one's. It is drawn over the buttons, the next
-   one too, whose ground when pressed would otherwise cover it. It takes no
-   press of its own: a press on it is a press on what is under it. */
+   footer's top edge and is one line of text tall, which ends it above the
+   label's letters, and it starts where the label ends: however wide it is,
+   it is clear of what the buttons draw, this one's and the next one's. It is
+   drawn over the buttons, the next one too, whose ground when pressed would
+   otherwise cover it. It takes no press of its own: a press on it is a press
+   on what is under it. */
 .app-footer-tray {
   position: relative;
   display: flex;
@@ -708,12 +814,6 @@ body {
 .destination-group > * + * {
   border-block-start: var(--wpds-border-width-xs) solid
     var(--wpds-color-stroke-surface-neutral-weak);
-}
-
-/* A destination's buttons are as wide as its column, and say what they do
-   in the middle of it. */
-.destination-actions .components-button:not(.is-link) {
-  justify-content: center;
 }
 
 /* A link said inside a sentence is the sentence's size, in every dialog of
@@ -1341,6 +1441,31 @@ body {
   font-weight: var(--wpds-typography-font-weight-emphasis);
 }
 
+/* The checked-out pull request or the applied patch file, above its list's
+   groups (#709): boxed in the colour of its Applied badge, and off the
+   tree, since it is not one of the list's rows. */
+.ticket-pr-applied .ticket-pr {
+  padding: var(--wpds-dimension-padding-md);
+  border: var(--wpds-border-width-xs) solid var(--wpds-color-stroke-surface-success);
+  border-radius: var(--wpds-border-radius-md);
+  background: var(--wpds-color-background-surface-success-weak);
+}
+
+.ticket-pr-applied .ticket-pr::before,
+.ticket-pr-applied .ticket-pr::after {
+  display: none;
+}
+
+/* The heading that folds a group of pull requests or patch files away
+   (#709): the whole heading is the button, in the heading's colour rather
+   than a link's. */
+.link-button.ticket-pr-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wpds-dimension-gap-xs);
+  color: inherit;
+}
+
 /* A folder field (#557, #559), in the create-site dialog and the settings.
    The folder that was chosen is said under its button: a path has no
    spaces to break at. The button keeps its own width, not the field's. */
@@ -1592,6 +1717,139 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* A notice under a row of the details (#723) is as wide as the details; the
+   row's other items keep their own width. */
+.details-notice {
+  align-self: stretch;
+}
+
+/* The launch.json in the VS Code setup (#723), read as code: the weak
+   surface and the monospace of the logs, kept as it will be pasted and
+   scrolled sideways rather than wrapped. Its copy button sits under it, in
+   the same box. */
+.xdebug-launch-config-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wpds-dimension-gap-sm);
+  min-width: 0;
+  padding: var(--wpds-dimension-padding-md);
+  border: var(--wpds-border-width-xs) solid
+    var(--wpds-color-stroke-surface-neutral-weak);
+  border-radius: var(--wpds-border-radius-md);
+  background: var(--wpds-color-background-surface-neutral-weak);
+}
+
+.xdebug-launch-config {
+  margin: 0;
+  overflow-x: auto;
+  color: var(--wpds-color-foreground-content-neutral);
+  font-family: var(--wpds-typography-font-family-mono);
+  font-size: var(--wpds-typography-font-size-sm);
+  line-height: var(--wpds-typography-line-height-sm);
+  white-space: pre;
+}
+
+/* The values PhpStorm's settings need, one box with a line between each:
+   its field's name, small and in capitals, over the value as code, and its
+   copy button at the end. */
+.xdebug-values {
+  margin: 0;
+  border: var(--wpds-border-width-xs) solid
+    var(--wpds-color-stroke-surface-neutral-weak);
+  border-radius: var(--wpds-border-radius-md);
+}
+
+.xdebug-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-areas:
+    "label copy"
+    "value copy";
+  column-gap: var(--wpds-dimension-gap-lg);
+  row-gap: var(--wpds-dimension-gap-xs);
+  align-items: center;
+  padding: var(--wpds-dimension-padding-md);
+}
+
+.xdebug-value + .xdebug-value {
+  border-block-start: var(--wpds-border-width-xs) solid
+    var(--wpds-color-stroke-surface-neutral-weak);
+}
+
+.xdebug-value dt,
+.xdebug-value dd {
+  margin: 0;
+}
+
+.xdebug-value-label {
+  grid-area: label;
+  text-transform: uppercase;
+}
+
+.xdebug-value-text {
+  grid-area: value;
+  overflow-wrap: anywhere;
+}
+
+.xdebug-value-copy {
+  grid-area: copy;
+}
+
+.xdebug-value code {
+  font-family: var(--wpds-typography-font-family-mono);
+  font-size: var(--wpds-typography-font-size-sm);
+}
+
+/* Its steps: each number in a circle beside its words, and a line between
+   one step and the next. */
+.xdebug-setup-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: xdebug-step;
+}
+
+.xdebug-setup-step {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--wpds-dimension-gap-md);
+  padding-block: var(--wpds-dimension-padding-md);
+  counter-increment: xdebug-step;
+}
+
+.xdebug-setup-step:first-child {
+  padding-block-start: 0;
+}
+
+.xdebug-setup-step:last-child {
+  padding-block-end: 0;
+}
+
+.xdebug-setup-step + .xdebug-setup-step {
+  border-block-start: var(--wpds-border-width-xs) solid
+    var(--wpds-color-stroke-surface-neutral-weak);
+}
+
+.xdebug-setup-step::before {
+  content: counter(xdebug-step);
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 50%;
+  background: var(--wpds-color-background-surface-neutral-weak);
+  color: var(--wpds-color-foreground-content-neutral);
+  font-size: var(--wpds-typography-font-size-sm);
+}
+
+.xdebug-setup-step strong {
+  font-weight: var(--wpds-typography-font-weight-emphasis);
+}
+
+.xdebug-setup-step code {
+  font-family: var(--wpds-typography-font-family-mono);
+}
+
 /* What a patch would change: its files, in the preview. Long lists scroll
    inside the dialog and leave its button in reach. */
 .change-list {
@@ -1604,4 +1862,29 @@ body {
 
 .change-list li + li {
   margin-block-start: var(--wpds-dimension-gap-xs);
+}
+
+/* A Trac ticket's facts on the work-item card: a label column sized to its
+   longest label, and the values beside it. */
+.ticket-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--wpds-dimension-gap-xs) var(--wpds-dimension-gap-lg);
+  margin: 0;
+}
+
+.ticket-facts dd {
+  margin: 0;
+}
+
+/* The ticket's heading comes first in the page, for a screen reader that
+   jumps to it; its number and status are drawn above it. */
+.ticket-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wpds-dimension-gap-sm);
+}
+
+.ticket-heading-above {
+  order: -1;
 }

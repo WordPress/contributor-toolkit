@@ -27,10 +27,10 @@ const {
 const { buildMenuTemplate } = require('./menu');
 const { killChildTree, killTreeByPid, killChildTreeAndWait } = require('./kill-tree');
 const { lockfileChangedFromBlobOids, normalizeEol } = require('./git-update.cjs');
-const { readTrunkInfo, collectDirtyFiles, discardChanges, discardToBase, updateToLatestTrunk } = require('./trunk-update');
-const { applyPatchToDir } = require('./patch-apply');
+const { readTrunkInfo, collectDirtyFiles, discardChanges, discardToBase, discardFile, updateToLatestTrunk } = require('./trunk-update');
+const { applyPatchToDir, snapshotFiles, rollback } = require('./patch-apply');
 const { parsePatchFiles, planApply } = require('./patch-plan.cjs');
-const { fetchLinkedPrs } = require('./github-prs');
+const { fetchLinkedPrs, isPullRequest } = require('./github-prs');
 const { getClientId: getGithubClientId, requestDeviceCode, pollForToken, fetchViewer } = require('./github-auth.cjs');
 const { openPullRequest, buildPullRequestBody, testMode: githubTestMode } = require('./github-pr.cjs');
 const { buildPullRequestEntries } = require('./pr-files.cjs');
@@ -39,7 +39,7 @@ const { cloneSite } = require('./git-clone.cjs');
 const { openAndScrape, fetchAttachment } = require('./trac-view');
 const { openExternalUrl, ALLOWED_URL_SCHEMES } = require('./external-url');
 const { pinToOwnPage } = require('./window-navigation');
-const { deleteRegisteredSite, revealRegisteredSite, clearRegisteredSiteLog } = require('./site-registry');
+const { deleteRegisteredSite, revealRegisteredSite, clearRegisteredSiteLog, REVEAL_REASONS } = require('./site-registry');
 const { removeTree } = require('./remove-tree');
 const { removePersistentPlaygroundSite } = require('./playground-storage.cjs');
 const { createSetupTracker } = require('./setup-tracker');
@@ -59,7 +59,7 @@ const {
 	rebaseOntoTrunk,
 	deleteTicketBranch
 } = require('./ticket-branches');
-const { fetchPullRequestHead, describePullRequestHead, pullRequestBranchState, checkoutPullRequest, leavePullRequest } = require('./pr-checkout');
+const { fetchPullRequestHead, fetchOriginTrunk, describePullRequestHead, pullRequestBranchState, checkoutPullRequest, leavePullRequest } = require('./pr-checkout');
 const { prSubmissionRefusal, prCheckoutRefusal } = require('./renderer/pr-checkout.cjs');
 const { createProgressThrottle, describeSwitchProgress } = require('./switch-progress.cjs');
 const { getStore, peekStore } = require('./settings-store');
@@ -97,9 +97,11 @@ const { SETTINGS, readSettings, acceptSetting } = require('./settings.cjs');
 const { resolveTheme, nativeThemeSource, THEME_KEYS } = require('./theme.cjs');
 const { parseEventName, buildProvenanceHeader, handoffFilename } = require('./patch-provenance.cjs');
 const { describeRefused } = require('./safe-log');
-const { detectEditors, matchDetectedEditor, openSiteInEditor, REFUSAL_REASONS } = require('./editor-launch');
+const { fingerprint, editedSinceChange } = require('./change-fingerprint.cjs');
+const { editorCandidates, detectEditors, matchDetectedEditor, openSiteInEditor, existingSiteFile, REFUSAL_REASONS } = require('./editor-launch');
 const { handleDeepLink, pickDeepLinkArg, createDeepLinkQueue, protocolRegistration } = require('./deep-link.cjs');
 const { mainWindowSize } = require('./window-size.cjs');
+const { appendExcludeBlock } = require('./exclude-file.cjs');
 
 const LOCAL_EXCLUDES_MARKER = '# WordPress Contributor Toolkit local excludes';
 const LOCAL_EXCLUDES = [
@@ -113,6 +115,29 @@ const LOCAL_EXCLUDES = [
 	'/.clinerules/'
 ];
 
+// A block of its own rather than more rules under the one above (#737): that
+// block is written once, so a site seeded before these were added would
+// never receive them.
+const EDITOR_EXCLUDES_MARKER = '# WordPress Contributor Toolkit editor folders';
+const EDITOR_EXCLUDES = [
+	'/.idea/',
+	'/.vscode/',
+	'/.vs/',
+	'/.fleet/',
+	'/.zed/',
+	'/.nova/'
+];
+
+// Sublime Text keeps a project in a file rather than a folder, and writes a
+// .sublime-workspace beside it. The Xdebug setup asks for one in the site's
+// folder (#758). A block of its own for the reason above: a site seeded
+// before this has the editor block already.
+const SUBLIME_EXCLUDES_MARKER = '# WordPress Contributor Toolkit Sublime Text';
+const SUBLIME_EXCLUDES = [
+	'/*.sublime-project',
+	'/*.sublime-workspace'
+];
+
 /**
  * Seeds per-site ignores for machine-local files that must never become part
  * of a contribution. This lives in `.git/info/exclude`, not the repository's
@@ -124,7 +149,9 @@ const LOCAL_EXCLUDES = [
  * Existing rules above or below the block are never rewritten.
  *
  * @param {string} dir Repository working directory.
- * @return {Promise<boolean>} Whether the default block was appended.
+ * @return {Promise<boolean>} Whether the agent, editor or Sublime Text block
+ *                            was appended; the Gutenberg and Xdebug blocks
+ *                            are not counted.
  */
 async function ensureLocalExcludes(dir) {
 	const gitDir = path.join(dir, '.git');
@@ -134,29 +161,20 @@ async function ensureLocalExcludes(dir) {
 		return false;
 	}
 
-	const infoDir = path.join(gitDir, 'info');
-	const excludePath = path.join(infoDir, 'exclude');
-	let existing = '';
-	try {
-		existing = await fs.promises.readFile(excludePath, 'utf8');
-	} catch (error) {
-		if (!error || error.code !== 'ENOENT') throw error;
-	}
 	// Older PRs predate WordPress's /gutenberg ignore. Keep this generated
 	// download out of WIP commits even when their .gitignore is checked out.
-	const generatedMarker = '# WordPress Contributor Toolkit generated Gutenberg';
-	if (!existing.split(/\r?\n/).includes(generatedMarker)) {
-		await fs.promises.mkdir(infoDir, { recursive: true });
-		const block = `${existing && !existing.endsWith('\n') ? '\n' : ''}${generatedMarker}\n/gutenberg/\n`;
-		await fs.promises.appendFile(excludePath, block);
-		existing += block;
-	}
-	if (existing.split(/\r?\n/).includes(LOCAL_EXCLUDES_MARKER)) return false;
-
-	await fs.promises.mkdir(infoDir, { recursive: true });
-	const separator = existing && !existing.endsWith('\n') ? '\n' : '';
-	await fs.promises.appendFile(excludePath, `${separator}${LOCAL_EXCLUDES_MARKER}\n${LOCAL_EXCLUDES.join('\n')}\n`);
-	return true;
+	await appendExcludeBlock(dir, '# WordPress Contributor Toolkit generated Gutenberg', ['/gutenberg/'], { once: true });
+	// What step debugging leaves in a checkout (#723). With Xdebug on, the
+	// Playground CLI links its VFS root into the folder the server runs from,
+	// which for a plugin-mount site is the checkout, and leaves the link behind
+	// when the server stops. The launch.json and debug.json the editor setups
+	// ask for are under the editor folders excluded below, and the Sublime Text
+	// project file is in a block of its own.
+	await appendExcludeBlock(dir, '# WordPress Contributor Toolkit Xdebug', ['/.playground-xdebug-root'], { once: true });
+	const agents = await appendExcludeBlock(dir, LOCAL_EXCLUDES_MARKER, LOCAL_EXCLUDES, { once: true });
+	const editors = await appendExcludeBlock(dir, EDITOR_EXCLUDES_MARKER, EDITOR_EXCLUDES, { once: true });
+	const sublime = await appendExcludeBlock(dir, SUBLIME_EXCLUDES_MARKER, SUBLIME_EXCLUDES, { once: true });
+	return agents || editors || sublime;
 }
 
 // Screenshot harness only (scripts/screenshots/): point userData at a throwaway
@@ -179,6 +197,22 @@ if (!app.isPackaged && process.env.TOOLKIT_USER_DATA_DIR) {
 	} catch (e) {
 		process.stderr.write(`Ignoring TOOLKIT_USER_DATA_DIR: ${String(e && e.message ? e.message : e)}\n`);
 	}
+}
+
+// Local e2e runs only (TESTING.md): with TOOLKIT_HIDE_WINDOWS=1 the main window
+// is made hidden and the app stays out of the Dock, so a run does not take the
+// screen and the focus from whoever is at the machine. Playwright drives the
+// page over the DevTools protocol, which needs neither. The hidden window is
+// not throttled, because Chromium slows the timers of a page nobody can see and
+// the journeys wait on them. Guarded to dev runs like the variable above, and
+// honoured only with a throwaway profile beside it, which the journeys always
+// have: a variable left exported in a shell must not turn a plain `npm start`
+// into an app with no window that holds the installed app's single-instance
+// lock, so the installed app and its links would do nothing while it runs.
+const hideWindowsForTests = !app.isPackaged && process.env.TOOLKIT_HIDE_WINDOWS === '1' && Boolean(process.env.TOOLKIT_USER_DATA_DIR);
+if (hideWindowsForTests) {
+	process.stderr.write('TOOLKIT_HIDE_WINDOWS: the window is hidden for an e2e run\n');
+	if (process.platform === 'darwin') app.setActivationPolicy('accessory');
 }
 
 // Which upstream a site is a checkout of (#251). The registry is the one place
@@ -578,10 +612,12 @@ function createWindow() {
 		// The colour of the theme the window is made in (#560), so that a dark
 		// window is not white for the moment before its page has painted.
 		backgroundColor: currentTheme().background,
+		show: !hideWindowsForTests,
 		webPreferences: {
 			preload: path.join(__dirname, 'preload.js'),
 			contextIsolation: true,
-			nodeIntegration: false
+			nodeIntegration: false,
+			backgroundThrottling: !hideWindowsForTests
 		}
 	});
 
@@ -615,8 +651,11 @@ function openDialogFromMenu(channel) {
 	}
 	try {
 		if (mainWindow.isMinimized?.()) mainWindow.restore();
-		mainWindow.show();
-		mainWindow.focus();
+		// A hidden e2e run stays hidden: focus() would activate the app.
+		if (!hideWindowsForTests) {
+			mainWindow.show();
+			mainWindow.focus();
+		}
 	} catch {}
 	mainWindow.webContents.send(channel);
 }
@@ -665,8 +704,11 @@ function showWindowForDeepLink() {
 	}
 	try {
 		if (mainWindow.isMinimized?.()) mainWindow.restore();
-		mainWindow.show();
-		mainWindow.focus();
+		// A hidden e2e run stays hidden: focus() would activate the app.
+		if (!hideWindowsForTests) {
+			mainWindow.show();
+			mainWindow.focus();
+		}
 	} catch {}
 }
 
@@ -816,9 +858,9 @@ function relaunchArgs(argv) {
 	return argv.slice(1).filter((arg) => !pickDeepLinkArg([arg]) && !arg.startsWith('--lang='));
 }
 
-// On Linux the app is an AppImage, mounted while it runs at the path the
-// process was started from and gone once it quits: the new instance is
-// started from the image itself.
+// An AppImage is mounted while it runs at the path the process was started
+// from and gone once it quits, so the new instance is started from the image
+// itself. A deb or rpm install has no APPIMAGE and relaunches in place.
 ipcMain.handle('app:relaunch', () => {
 	app.relaunch({
 		args: relaunchArgs(process.argv),
@@ -1401,9 +1443,12 @@ async function mergeSiteMeta(sitePath, patch) {
 // what follows is the electron-store half: which branch is active and what
 // context each one carries.
 //
-// `tracTicket`, `appliedPatch` and `updateIncomplete` describe the *work*, not
-// the site, so under this model they live per branch. `label`, `initialized`,
-// `trunkOid` and friends stay on the site — one clone, one substrate.
+// `tracTicket` and `appliedPatch` describe the *work*, not the site, so under
+// this model they live per branch. `label`, `initialized`, `trunkOid` and
+// friends stay on the site — one clone, one substrate. So does
+// `updateIncomplete`: it describes `node_modules` and `build/`, which every
+// branch of a site shares, and kept per branch it was wrong on whichever
+// branch the rebuild did not finish on (#419, #475).
 
 async function readSiteMeta(sitePath) {
     const s = await getStore();
@@ -1441,7 +1486,7 @@ function branchPrefixFor(meta) {
  *
  * A site with a linked ticket gets that ticket's branch created at the current
  * trunk tip, its uncommitted work carried onto it (branch+checkout leaves the
- * files alone), and the three work-shaped fields moved underneath. A site with
+ * files alone), and the work-shaped fields moved underneath. A site with
  * no ticket stays on trunk and simply gains an empty `branches` map, so the
  * migration is a no-op for anyone who never linked one.
  *
@@ -1477,7 +1522,6 @@ async function migrateSiteToBranches(sitePath) {
                     tracTicket: m.tracTicket,
                     baseOid,
                     appliedPatch: m.appliedPatch || null,
-                    updateIncomplete: Boolean(m.updateIncomplete),
                     lastUsedAt: new Date().toISOString()
                 }
             },
@@ -1641,6 +1685,19 @@ async function mergeInProgressBlock(sitePath) {
     return { ok: false, code: 'merge-in-progress', kind: state.kind, paths: state.paths, error: mergeInProgressError(state) };
 }
 
+// What a switch's best-effort cleanup did and why any of it failed (#523):
+// the switch never fails for these, so the log is the only trace. Every
+// switch goes through withSwitchMarker; results without the fields log nothing.
+function logSwitchCleanup(sitePath, result) {
+    if (!result) return;
+    const site = describeRefused(sitePath);
+    if (result.removed && result.removed.length) logEvent('branches', `removed leftover installs in ${site}: ${result.removed.join(', ')}`);
+    if (result.excluded && result.excluded.length) logEvent('branches', `excluded leftovers in ${site}: ${result.excluded.join(', ')}`);
+    for (const { step, path: entry, error } of result.cleanupErrors || []) {
+        logError('branches', `switch cleanup (${step}${entry ? ` ${entry}` : ''}) failed in ${site}: ${String(error && error.stack ? error.stack : error)}`);
+    }
+}
+
 /**
  * Runs a branch switch with the mid-switch marker around it. The marker is set
  * only when the checkout itself fails: a failure while parking moved nothing, so
@@ -1652,6 +1709,7 @@ async function mergeInProgressBlock(sitePath) {
 async function withSwitchMarker(sitePath, run) {
     try {
         const result = await run();
+        logSwitchCleanup(sitePath, result);
         await mergeSiteMeta(sitePath, { switchInProgress: null });
         return result;
     } catch (e) {
@@ -1737,8 +1795,8 @@ function switchProgressReporter(event, sitePath) {
 /**
  * Where the state that describes the *work* lives: per branch once a ticket is
  * being worked on, at site level on trunk and for sites that predate #108. One
- * reader and one writer, so `appliedPatch` and `updateIncomplete` cannot drift
- * between the two shapes.
+ * reader and one writer, so `appliedPatch` cannot drift between the two
+ * shapes.
  *
  * @param {string} sitePath
  */
@@ -1790,10 +1848,10 @@ async function appliedPatchSubmissionRefusal(sitePath) {
  * that read, is the shape that loses whatever another flow wrote in between
  * (#172).
  *
- * Against a named branch, like `writeWorkMetaOn` and for the same reason: the
- * caller that needs this has the ref in hand and has already refused if it is
- * trunk, so re-deriving it from HEAD would spend a Git spawn to ask a question
- * that is already answered and could answer it differently.
+ * Against a named branch rather than HEAD: the caller that needs this has the
+ * ref in hand and has already refused if it is trunk, so re-deriving it from
+ * HEAD would spend a Git spawn to ask a question that is already answered and
+ * could answer it differently.
  *
  * @param {string}                    sitePath
  * @param {string}                    ref
@@ -1828,56 +1886,36 @@ async function changeWorkMetaOn(sitePath, ref, change) {
  * its files and offering to revert it over a clean tree, and the revert failed
  * blaming a trunk update that never happened.
  *
- * One `changeSiteMeta`, because the clear and the write have to be indivisible:
- * split in two, a concurrent write leaves the record in both places or in
- * neither, and neither is the worse of the two — it takes the patch text with
- * it, which is what Revert reverses with.
+ * A function of the record rather than a write of its own, because it has to
+ * land in the same `changeSiteMeta` that creates the branch's entry and moves
+ * `currentBranch` onto it. Split off, the clear and the write can be separated
+ * by a concurrent write, leaving the record in both places or in neither; and
+ * even run back to back, a quit or a crash between the two writes persists the
+ * state #236 described — the files on the branch, the claim about them still
+ * on trunk (#474). Folded in, the entry is still created holding its branch
+ * point, in the same write that gives it one (#172).
  *
- * Called after the branch's own meta is written, so the entry exists with its
- * branch point rather than being created here holding this one field (#172).
- *
- * @param {string} sitePath
- * @param {string} ref      The branch the work was carried onto.
+ * @param {Object} m   The site's record, with the branch's entry already in it.
+ * @param {string} ref The branch the work was carried onto.
+ * @return {Object} The record to store.
  */
-async function carryAppliedPatch(sitePath, ref) {
-    await changeSiteMeta(sitePath, (m) => {
-        const carried = m.appliedPatch;
-        if (!carried) return m;
-        const branches = { ...(m.branches || {}) };
-        // No entry means nowhere per-branch for it to live, and the reader
-        // would look at the site for it anyway (workMetaScope). Leaving it on
-        // trunk is wrong but visible; moving it somewhere unread is not.
-        if (!branches[ref]) return m;
-        // A patch applied while this link was still running belongs to the
-        // branch and is newer. Overwriting it with trunk's would drop the text
-        // Revert reverses with, leaving a patch on disk the app cannot undo —
-        // the same loss this function exists to prevent, in the other
-        // direction. Trunk's record is left where it is, visibly wrong, rather
-        // than taking a newer one down with it.
-        if (branches[ref].appliedPatch) return m;
-        branches[ref] = { ...branches[ref], appliedPatch: carried };
-        return { ...m, appliedPatch: null, branches };
-    });
+function carryAppliedPatch(m, ref) {
+    const carried = m.appliedPatch;
+    if (!carried) return m;
+    const branches = { ...(m.branches || {}) };
+    // An entry that already holds a record — left by a branch of this name
+    // that Git no longer has — is not trunk's to replace. Overwriting it would
+    // drop the text Revert reverses with, leaving a patch on disk the app
+    // cannot undo — the same loss this function exists to prevent, in the
+    // other direction. Trunk's record is left where it is, visibly wrong,
+    // rather than taking the other one down with it.
+    if (branches[ref].appliedPatch) return m;
+    branches[ref] = { ...branches[ref], appliedPatch: carried };
+    return { ...m, appliedPatch: null, branches };
 }
 
 async function writeWorkMeta(sitePath, patch) {
     const { ref } = await activeBranch(sitePath);
-    return writeWorkMetaOn(sitePath, ref, patch);
-}
-
-/**
- * The same write, against a branch named rather than read from HEAD.
- *
- * Every caller but one wants the branch that is checked out. The trunk update
- * is the exception: it parks the ticket before it writes, so by then HEAD says
- * trunk while the work the flag describes is on the branch it is about to
- * return to (#419).
- *
- * @param {string} sitePath
- * @param {string} ref
- * @param {Object} patch
- */
-async function writeWorkMetaOn(sitePath, ref, patch) {
     const scope = await workMetaScope(sitePath, ref);
     return scope ? mergeBranchMeta(sitePath, scope, patch) : mergeSiteMeta(sitePath, patch);
 }
@@ -1975,11 +2013,54 @@ async function baseProvenance(dir, baseOid, meta) {
  * @param {string} sitePath
  * @return {Promise<Array<string>>} Paths, gitignored ones excluded.
  */
-async function collectUnsubmittedFiles(sitePath) {
+// Each changed file with whether it is new (#669): on the base's side or not,
+// which is the status codes' answer, as `classifyChangedFile` reads them.
+async function collectUnsubmittedEntries(sitePath) {
     const { files } = await collectChangedFiles(sitePath, await patchBaseOid(sitePath));
     return files
         .filter((file) => classifyChangedFile(file).kind !== 'unchanged')
-        .map((file) => file.path);
+        .map((file) => ({ path: file.path, added: !file.inHead && file.inWorkdir }));
+}
+
+async function collectUnsubmittedFiles(sitePath) {
+    return (await collectUnsubmittedEntries(sitePath)).map((entry) => entry.path);
+}
+
+// Each of these files' fingerprint now, or null for one that is not there.
+async function fingerprintsNow(sitePath, files) {
+    const now = {};
+    for (const file of files) {
+        now[file] = fingerprint(await fs.promises.readFile(path.join(sitePath, file)).catch(() => null));
+    }
+    return now;
+}
+
+// The applied patch's or checked-out pull request's files the contributor
+// has changed since (#669), for "also edited". `unsubmitted` is the branch's
+// changed paths, which is the whole answer for a pull request (its head is
+// the base); a patch is compared with what it wrote. A kept patch applied
+// before the app fingerprinted what it wrote is read the way a pull request
+// is: each of its files still changed may have been edited, so the discard
+// and the revert that keep it stay offered. Nothing to say, or a branch that
+// cannot be read, is none.
+async function editedSinceAppliedChange(sitePath, unsubmitted) {
+    try {
+        const active = await activeBranch(sitePath);
+        const work = active.ref === TRUNK || !active.meta ? active.site : active.meta;
+        const fingerprints = work.appliedPatch?.fingerprints;
+        if (fingerprints) {
+            return editedSinceChange({ fingerprints, now: await fingerprintsNow(sitePath, Object.keys(fingerprints)) });
+        }
+        if (work.appliedPatch?.text) {
+            return editedSinceChange({ prFiles: work.appliedPatch.files, unsubmitted });
+        }
+        if (prNumberFromRef(active.ref) !== null) {
+            return editedSinceChange({ prFiles: work.files, unsubmitted });
+        }
+    } catch (e) {
+        logError('git:unsubmitted-work', `could not compare with the applied change: ${String(e && e.message || e)}`);
+    }
+    return [];
 }
 
 // Two questions, deliberately two channels (#239). This one asks "are there
@@ -2003,16 +2084,29 @@ ipcMain.handle('git:worktree-dirty', async (_e, sitePath) => {
 // ticket's work lives in its parked WIP commit, so the HEAD-relative reading
 // above is correctly "clean" for every change that has survived a ticket
 // switch — which is exactly the work the note exists to speak about.
+//
+// `entries` and `editedSinceChange` are for "Changed files" (#669): which of
+// the files are new, and which of the applied change's own the contributor
+// has changed since. `renamedByChange` names the paths the applied patch
+// renames, which have no revert button of their own.
 ipcMain.handle('git:unsubmitted-work', async (_e, sitePath) => {
     try {
-        const files = await collectUnsubmittedFiles(sitePath);
-        return { ok: true, dirty: files.length > 0, changedCount: files.length, files };
+        const entries = await collectUnsubmittedEntries(sitePath);
+        const files = entries.map((entry) => entry.path);
+        const editedSince = await editedSinceAppliedChange(sitePath, files);
+        let renamed = [];
+        try {
+            const { layout } = projectTypeForSite(await readSiteMeta(sitePath)).patch;
+            renamed = renamedByPatch((await readWorkMeta(sitePath)).appliedPatch, layout);
+        } catch {}
+        return { ok: true, dirty: files.length > 0, changedCount: files.length, files, entries, editedSinceChange: editedSince, renamedByChange: renamed };
     } catch (e) {
         return { ok: false, error: String(e) };
     }
 });
 
-// "Discard all changes" in the review-and-submit modal: throws away everything
+// "Discard this ticket to its base", and "Discard your changes" with
+// `keepChange` below: throws away everything
 // the modal shows, which on a ticket branch is measured from the branch point
 // (#108/#239) and so includes the parked WIP commit. Rewinds to `patchBaseOid`
 // — the same base the diff was taken against — so the modal ends on "No
@@ -2024,17 +2118,164 @@ ipcMain.handle('git:unsubmitted-work', async (_e, sitePath) => {
 // reset is not a safe stand-in for it: it looks like a discard, leaves the
 // parked WIP commit untouched, and the modal would come back still listing the
 // work it just promised to throw away.
-ipcMain.handle('git:discard-to-base', async (_e, sitePath) => {
+//
+// `keepChange` is "Discard your changes" (#669): only the contributor's own
+// work goes. A pull request is its branch's base, so the rewind already keeps
+// it. An applied patch is put back from its stored text onto the base it was
+// applied over (a move onto trunk drops the text). That usually applies, but
+// not always: a patch applied over edits the contributor already had may have
+// needed them, and then it goes, and the reply says so. Put back, its files
+// are fingerprinted again, since the ones taken at apply included any such
+// edits. Without the text the patch goes too, as the question warned. Without
+// `keepChange` it is "Discard this ticket to its base", which removes the
+// patch as well: that is what it is for.
+ipcMain.handle('git:discard-to-base', async (_e, sitePath, options = {}) => {
     try {
         const blocked = await legacySiteBlock(sitePath) || await mergeInProgressBlock(sitePath);
         if (blocked) return blocked;
+        const applied = (await readWorkMeta(sitePath)).appliedPatch || null;
         const baseOid = await patchBaseOid(sitePath);
         if (baseOid) {
             await discardToBase(sitePath, baseOid, { onChild: trackGitChild(sitePath) });
         } else {
             await discardChanges(sitePath, { onChild: trackGitChild(sitePath) });
         }
-        await writeWorkMeta(sitePath, { appliedPatch: null });
+        let kept = false;
+        let patchLost = false;
+        if (options && options.keepChange && applied && applied.text) {
+            const { layout } = projectTypeForSite(await readSiteMeta(sitePath)).patch;
+            const reapplied = await applyPatchToDir({ dir: sitePath, patchText: applied.text, reverse: false, onLog: () => {}, layout });
+            kept = reapplied.ok;
+            if (!kept) {
+                patchLost = true;
+                logError('git:discard-to-base', `could not put ${applied.label} back: ${reapplied.error || 'unknown error'}`);
+            }
+        }
+        if (kept) {
+            // Read before the store is, and written only over the same record,
+            // so nothing yields between the read and the write (#172).
+            const { ref } = await activeBranch(sitePath);
+            const fingerprints = await fingerprintsNow(sitePath, applied.files || []);
+            await changeWorkMetaOn(sitePath, ref, (work) => (
+                work.appliedPatch && work.appliedPatch.text === applied.text && work.appliedPatch.appliedAt === applied.appliedAt
+                    ? { appliedPatch: { ...work.appliedPatch, fingerprints } }
+                    : null
+            ));
+        } else {
+            await writeWorkMeta(sitePath, { appliedPatch: null });
+        }
+        let patch = {};
+        if (kept) patch = { keptPatch: applied.label };
+        else if (applied) patch = patchLost ? { removedPatch: applied.label, patchLost } : { removedPatch: applied.label };
+        let files = null;
+        try { files = await collectUnsubmittedFiles(sitePath); } catch {}
+        return files
+            ? { ok: true, dirty: files.length > 0, changedCount: files.length, ...patch }
+            : { ok: true, ...patch };
+    } catch (e) {
+        return { ok: false, error: String(e) };
+    }
+});
+
+// Both ends of every rename in the applied patch (#669). A renamed file is
+// one change spread over two paths, and neither end can be put back alone:
+// the rename's section needs the old path present and the new one absent,
+// and putting back the old one alone half-undoes the rename and leaves a
+// patch that cannot be reverted either way. They go back with the whole
+// patch, through "Discard your changes". None when no text was kept, since
+// nothing is put back from it then.
+function renamedByPatch(appliedPatch, layout) {
+    if (!appliedPatch || !appliedPatch.text) return [];
+    const parsed = parsePatchFiles(appliedPatch.text, { layout });
+    if (!parsed.ok) return [];
+    return parsed.files.filter((file) => file.kind === 'rename').flatMap((file) => [file.oldPath, file.newPath]);
+}
+
+// One file of "Discard your changes" (#669), from the list's revert button:
+// the file ends as that discard would leave it. A file of the contributor's
+// goes back to the base, or goes if they created it; an applied patch's file
+// goes back to the base and has its own part of the patch put back; a pull
+// request's file is the base already.
+//
+// Only a file the contributor changed. A patch's file is the contributor's
+// when they edited it since (the answer the list marks it by); any other file
+// when the walk names it. A path that is neither is refused, which is also
+// what keeps it inside the site: both lists hold only paths Git reported.
+// An untouched patch file is refused, since reverting it would take the patch
+// out of it, and so is either end of a rename (see `renamedByPatch`).
+//
+// The file is snapshotted first, so a part of the patch that will not go back
+// on leaves it as it was.
+ipcMain.handle('git:revert-file', async (_e, sitePath, relPath) => {
+    try {
+        const blocked = await legacySiteBlock(sitePath) || await mergeInProgressBlock(sitePath);
+        if (blocked) return blocked;
+        const entries = await collectUnsubmittedEntries(sitePath);
+        const entry = entries.find((candidate) => candidate.path === relPath);
+        const applied = (await readWorkMeta(sitePath)).appliedPatch || null;
+        const { layout } = projectTypeForSite(await readSiteMeta(sitePath)).patch;
+        const fromPatch = Boolean(applied && Array.isArray(applied.files) && applied.files.includes(relPath));
+        if (renamedByPatch(applied, layout).includes(relPath)) {
+            // translators: %s: the path of a file in the site.
+            return { ok: false, code: 'renamed', error: sprintf(__('The patch renames %s, so it can only go back with the whole patch. Use Discard your changes instead.'), relPath) };
+        }
+        if (fromPatch) {
+            const edited = await editedSinceAppliedChange(sitePath, entries.map((candidate) => candidate.path));
+            if (!edited.includes(relPath)) {
+                // translators: %s: the path of a file in the site.
+                return { ok: false, code: 'not-yours', error: sprintf(__('%s is as the patch left it, so there is nothing of yours to revert.'), relPath) };
+            }
+            if (!applied.text) {
+                // translators: %s: the path of a file in the site.
+                return { ok: false, code: 'no-patch-text', error: sprintf(__('The app did not keep a copy of the patch, so it cannot put %s back as the patch left it.'), relPath) };
+            }
+        } else if (!entry) {
+            // translators: %s: the path of a file in the site.
+            return { ok: false, code: 'unchanged', error: sprintf(__('%s has no changes to revert.'), String(relPath)) };
+        }
+        const baseOid = await patchBaseOid(sitePath) || await resolveRef(sitePath, 'HEAD');
+        // A patch's file may not be in the walk at all (deleted since, or
+        // edited back to the base), so whether the base has it is asked.
+        const added = entry ? entry.added : (await treeEntryMode(sitePath, baseOid, relPath)) === null;
+        const snapshot = snapshotFiles(sitePath, [relPath]);
+        try {
+            await discardFile(sitePath, baseOid, relPath, { added });
+            if (fromPatch) {
+                const reapplied = await applyPatchToDir({ dir: sitePath, patchText: applied.text, layout, paths: [relPath] });
+                if (!reapplied.ok) throw new Error(reapplied.error || 'the patch did not apply');
+            }
+        } catch (e) {
+            const why = String(e && e.message || e);
+            const undone = rollback(sitePath, snapshot);
+            if (undone.length) {
+                logError('git:revert-file', `${relPath}: ${why}; could not put back: ${undone.join('; ')}`);
+                // translators: 1: the path of a file in the site. 2: why it could not be reverted. 3: why it could not be put back as it was.
+                return { ok: false, code: 'failed', error: sprintf(__('Could not revert %1$s (%2$s), and could not put it back as it was, so your changes to it may be lost: %3$s'), relPath, why, undone.join('; ')) };
+            }
+            logError('git:revert-file', `${relPath}: ${why}`);
+            // translators: 1: the path of a file in the site. 2: why it could not be reverted.
+            return { ok: false, code: 'failed', error: sprintf(__('Could not revert %1$s, so it was left as it was: %2$s'), relPath, why) };
+        }
+        if (fromPatch) {
+            // Its part of the patch is back, so it is the patch's again. Read
+            // before the store is, and written only over the same record (#172).
+            // The file is reverted whatever happens here: a record that could
+            // not be written only means the list may still mark it. A record
+            // from before fingerprints gets one for each of its files: this
+            // file's as it is now, and for the rest one nothing matches, so
+            // they stay marked as edited until they are reverted too.
+            try {
+                const { ref } = await activeBranch(sitePath);
+                const [now] = Object.values(await fingerprintsNow(sitePath, [relPath]));
+                await changeWorkMetaOn(sitePath, ref, (work) => (
+                    work.appliedPatch && work.appliedPatch.text === applied.text && work.appliedPatch.appliedAt === applied.appliedAt
+                        ? { appliedPatch: { ...work.appliedPatch, fingerprints: { ...(work.appliedPatch.fingerprints || Object.fromEntries((work.appliedPatch.files || []).map((file) => [file, '']))), [relPath]: now } } }
+                        : null
+                ));
+            } catch (e) {
+                logError('git:revert-file', `${relPath} reverted, but its fingerprint was not recorded: ${String(e && e.message || e)}`);
+            }
+        }
         let files = null;
         try { files = await collectUnsubmittedFiles(sitePath); } catch {}
         return files
@@ -2124,57 +2365,33 @@ ipcMain.handle('git:update-trunk', async (event, sitePath) => {
             }
 
             const result = await updateToLatestTrunk({ dir: sitePath, onLog: sendLog, onChild: trackGitChild(sitePath) });
+            // HEAD has moved but install/build have not run yet: persist the
+            // incomplete flag now so the state survives a crash or quit
+            // mid-chain; the renderer clears it after a successful build. At
+            // site level whichever branch the update returns to, because the
+            // build it describes is the site's (#475). An up-to-date run moved
+            // nothing and writes nothing, so a flag a failed run left stays.
+            await mergeSiteMeta(sitePath, {
+                trunkOid: result.upToDate ? result.oldOid : result.newOid,
+                trunkDate: result.trunkDate,
+                ...(result.upToDate ? {} : { updateIncomplete: true })
+            });
+
             // An update resets the worktree, so any applied patch is gone with
             // it either way — clear the record so the "applied" banner does not
             // outlive the patch. (This is also where a discard's cleanup lands:
             // the dirty-tree modal always discards and then updates.)
-            await mergeSiteMeta(sitePath, {
-                trunkOid: result.upToDate ? result.oldOid : result.newOid,
-                trunkDate: result.trunkDate
-            });
-            // HEAD has moved but install/build have not run yet: persist the
-            // incomplete flag now so the state survives a crash or quit
-            // mid-chain; the renderer clears it after a successful build.
             //
-            // On `branchBefore` rather than on HEAD, which the park has already
-            // moved to trunk: the build the renderer runs next ends after the
-            // return below, so it clears the flag on the ticket branch. Writing
-            // it where HEAD is now put it at site level, where nothing cleared
-            // it and it surfaced as a false "Update incomplete" banner the next
-            // time the contributor was on trunk (#419).
-            //
-            // Asked before the writes because both of the site-level ones below
-            // depend on it: a returning branch with no entry of its own reads
-            // and writes its work meta at site level, so for that one the site
-            // record is the branch's, not trunk's, and neither correction there
-            // is safe.
-            const workScope = await workMetaScope(sitePath, branchBefore);
-            if (!result.upToDate) {
-                await writeWorkMetaOn(sitePath, branchBefore, { updateIncomplete: true });
-            }
-
-            if (branchBefore === TRUNK || workScope) {
-                // Two corrections to trunk's own record, for two reasons.
-                //
-                // The patch: unlike the flag, it belongs to the tree the update
-                // reset, and that tree is trunk's. A ticket's patch went into
-                // its WIP commit when the park committed the worktree and comes
-                // back with the return checkout below, so the branch's record
-                // must survive — `branches:rebase` keeps it for the same
-                // reason, and #328 reads it to refuse publishing another
-                // author's hunks as your own.
-                //
-                // The flag: clear the copy earlier versions left here, so a
-                // site that already carries the false banner is not stuck with
-                // it. Only once the live flag is somewhere else, though: an
-                // up-to-date run wrote none, and what is here may be the
-                // failure path's own, which is real. One boolean per scope
-                // cannot tell that copy from a stale one, so this stays a
-                // one-time correction rather than growing a second field.
-                await mergeSiteMeta(sitePath, {
-                    appliedPatch: null,
-                    ...(workScope && !result.upToDate ? { updateIncomplete: false } : {})
-                });
+            // Only trunk's, though: the tree the update reset is trunk's. A
+            // ticket's patch went into its WIP commit when the park committed
+            // the worktree and comes back with the return checkout below, so
+            // the branch's record must survive — `branches:rebase` keeps it
+            // for the same reason, and #328 reads it to refuse publishing
+            // another author's hunks as your own. A returning branch with no
+            // entry of its own keeps its record at site level, so for that one
+            // the site record is the branch's and is left alone.
+            if (branchBefore === TRUNK || await workMetaScope(sitePath, branchBefore)) {
+                await mergeSiteMeta(sitePath, { appliedPatch: null });
             }
 
             // Put the contributor back where they were. Without this the site
@@ -2213,19 +2430,39 @@ ipcMain.handle('git:update-trunk', async (event, sitePath) => {
             // untouched, and dropping the only copy of the patch text there
             // would strand a patch that is still applied.
             if (stage === 'checkout') {
-                const patch = { updateIncomplete: true };
-                if (e && e.worktreeReset) patch.appliedPatch = null;
-                // Through writeWorkMeta, which reads HEAD — and here that is the
-                // right question, unlike in the success path above (#419),
-                // because both failures that reach this line end where HEAD
-                // already is. The update's own checkout failed on trunk, and
-                // the recovery below leaves the contributor there, unlinked.
-                // A park whose checkout died arrives here too — `switchToBranch`
-                // tags that `stage: 'checkout'` as well — with HEAD still on the
-                // ticket, because Git moves it only once every file operation
-                // has succeeded; that flag belongs to the ticket, and HEAD says
-                // so. Neither is a case of writing where nobody will read.
-                try { await writeWorkMeta(sitePath, patch); } catch {}
+                // The flag at site level, like the success path's (#475). The
+                // record in the scope HEAD names, which here is the right
+                // question, because both failures that reach this line end
+                // where HEAD already is. The update's own checkout failed on
+                // trunk, and the recovery below leaves the contributor there,
+                // unlinked. A park whose checkout died arrives here too —
+                // `switchToBranch` tags that `stage: 'checkout'` as well — with
+                // HEAD still on the ticket, because Git moves it only once every
+                // file operation has succeeded; that record belongs to the
+                // ticket, and HEAD says so.
+                //
+                // Both in one write (#474): split, a quit between them keeps a
+                // record for a patch the reset already took off disk. The scope
+                // is resolved first, since it needs Git; if that fails, the flag
+                // is still written and the record is left alone.
+                let clearPatch = Boolean(e && e.worktreeReset);
+                let scope = null;
+                if (clearPatch) {
+                    try { scope = await workMetaScope(sitePath, (await activeBranch(sitePath)).ref); } catch { clearPatch = false; }
+                }
+                try {
+                    await changeSiteMeta(sitePath, (m) => {
+                        const next = { ...m, updateIncomplete: true };
+                        if (!clearPatch) return next;
+                        if (!scope) return { ...next, appliedPatch: null };
+                        const branches = m.branches || {};
+                        // Deleted since the scope was resolved: nothing to clear,
+                        // and re-creating the entry would leave one with no
+                        // branch point (as in changeWorkMetaOn).
+                        if (!branches[scope]) return next;
+                        return { ...next, branches: { ...branches, [scope]: { ...branches[scope], appliedPatch: null } } };
+                    });
+                } catch {}
             }
             // One sentence per stage, which is a code: the fetch, or the
             // checkout that follows it.
@@ -2291,12 +2528,23 @@ async function prNeedsInstall(sitePath, target) {
     return lockfileChangedFromBlobOids(before, after);
 }
 
+// `files` are the paths the pull request changed at this head (#669), the
+// list its preview showed, for "Changed files" while it is checked out.
+// Measured before the store is read, so nothing yields between that read and
+// the write (#172). A head that cannot be described records no list rather
+// than keeping the one an earlier head left.
 async function recordPrHead(sitePath, ref, number, headOid, returnTo) {
+    let files = null;
+    try {
+        files = (await describePullRequestHead(sitePath, headOid)).files.map((file) => file.path);
+    } catch (e) {
+        logError('git:checkout-pr', `could not list the files of ${ref}: ${String(e && e.message || e)}`);
+    }
     await changeSiteMeta(sitePath, (m) => {
         const branches = { ...(m.branches || {}) };
         const previous = branches[ref] || {};
         branches[ref] = {
-            ...previous, pullRequest: number, headOid, baseOid: headOid,
+            ...previous, pullRequest: number, headOid, baseOid: headOid, files,
             returnTo: previous.returnTo || returnTo, lastUsedAt: new Date().toISOString()
         };
         return { ...m, branches };
@@ -2307,12 +2555,31 @@ ipcMain.handle('git:preview-pr', async (_event, sitePath, value) => withRegister
     const blocked = await legacySiteBlock(sitePath) || await midSwitchBlock(sitePath) || await noOriginBlock(sitePath);
     if (blocked) return blocked;
     const number = pullRequestNumber(value);
+    // Origin's trunk first, so the files listed are the pull request's own
+    // however far behind the site's trunk is (#701). Without it, the site's.
+    let trunkRef = TRUNK;
+    let measuredFromSite = false;
+    try {
+        ({ oid: trunkRef } = await fetchOriginTrunk(sitePath, { onChild: trackGitChild(sitePath) }));
+    } catch (e) {
+        measuredFromSite = true;
+        logError('git:preview-pr', `could not fetch trunk, so #${number}'s files are measured from the site's: ${String(e && e.message || e)}`);
+    }
     const { oid: headOid } = await fetchPrHead(sitePath, number);
     const active = await activeBranch(sitePath);
     const recorded = (active.site.branches || {})[prBranchRef(number)] || {};
-    const description = await describePullRequestHead(sitePath, headOid);
+    const description = await describePullRequestHead(sitePath, headOid, { trunkRef });
     const state = await pullRequestBranchState(sitePath, number, { headOid, recordedHeadOid: recorded.headOid });
-    return { ok: true, number, headOid, ...description, ...state, returnTo: recorded.returnTo || active.ref };
+    // What the checkout takes out of the files (#672): a work item's edits,
+    // measured from its branch point as its card counts them, are parked on
+    // its branch by the switch and are back only once that branch is. The
+    // count only feeds a sentence, so a branch it cannot be taken on (no
+    // recorded branch point) previews without it rather than not at all.
+    let setAside = null;
+    if (ticketIdFromRef(active.ref) !== null) {
+        try { setAside = { ref: active.ref, files: (await collectUnsubmittedFiles(sitePath)).length }; } catch {}
+    }
+    return { ok: true, number, headOid, ...description, ...state, measuredFromSite, returnTo: recorded.returnTo || active.ref, setAside };
 }));
 
 // The same invoke/log/done contract as update-trunk. All refusals, including an
@@ -2487,6 +2754,13 @@ ipcMain.handle('git:list-ticket-patches', async (_e, sitePath) => {
 // Trac attachments (#109/#11). Read on demand: opening a real Trac window can
 // show the proof-of-work challenge, so it happens when the contributor asks,
 // not on every ticket. See src/trac-view.js for the window and scrape.
+//
+// The last read that answered is kept per ticket (#695), facts and
+// attachments together, so a relaunch shows what was read without opening
+// Trac again. Trac tickets only, so the bare number is the key.
+const tracReadKey = (ticketId) => `tracRead:${ticketId}`;
+const TRAC_READ_STATUSES = new Set(['ok', 'no-attachments']);
+
 ipcMain.handle('trac:list-attachments', async (_e, sitePath) => {
     try {
         const s = await getStore();
@@ -2499,11 +2773,37 @@ ipcMain.handle('trac:list-attachments', async (_e, sitePath) => {
         if (projectTypeForSite(meta).workItem.provider !== 'trac') return { ok: true, status: 'not-trac', items: [] };
         const ticketId = meta.tracTicket;
         if (!ticketId) return { ok: true, status: 'no-ticket', items: [] };
-        const result = await openAndScrape(ticketId, { backgroundColor: currentTheme().background });
-        return { ok: true, ...result };
+        const result = await openAndScrape(ticketId, { backgroundColor: currentTheme().background, hidden: hideWindowsForTests });
+        if (TRAC_READ_STATUSES.has(result.status)) {
+            const saved = { checkedAt: new Date().toISOString(), status: result.status, items: result.items, ticket: result.ticket || null };
+            s.set(tracReadKey(ticketId), saved);
+            return { ok: true, ...saved };
+        }
+        // A read that did not answer keeps the last one that did, shown with
+        // its failure and the time it was read, like the pull requests.
+        const saved = s.get(tracReadKey(ticketId));
+        if (!saved) return { ok: true, ...result };
+        return { ok: true, ...result, items: saved.items, ticket: saved.ticket, checkedAt: saved.checkedAt };
     } catch (e) {
         logError('trac:list-attachments', String(e && e.stack ? e.stack : e));
         return { ok: false, status: 'error', items: [], error: String(e) };
+    }
+});
+
+// The last read of the linked ticket, from the store alone: never opens Trac,
+// so the site can show it as it loads, under the on-demand rule above.
+ipcMain.handle('trac:cached-attachments', async (_e, sitePath) => {
+    try {
+        const s = await getStore();
+        const meta = (s.get('siteMeta') || {})[sitePath] || {};
+        if (projectTypeForSite(meta).workItem.provider !== 'trac' || !meta.tracTicket) return null;
+        const saved = s.get(tracReadKey(meta.tracTicket));
+        return saved ? { ok: true, ...saved } : null;
+    } catch (e) {
+        // Nothing to show is what the card shows anyway, with its button to
+        // read the ticket; the log is where the reason goes.
+        logError('trac:cached-attachments', String(e && e.stack ? e.stack : e));
+        return null;
     }
 });
 
@@ -2662,12 +2962,17 @@ ipcMain.handle('git:apply-patch', async (event, sitePath, options = {}) => {
                 if (!revertable) {
                     sendLog(`${__('This patch is too large to keep for an undo, so Revert will not be offered.')}\n`);
                 }
+                // What the patch wrote, for telling a later edit to one of its
+                // files from the patch itself (#669). Read before the record is
+                // written, so nothing yields between the store's read and write.
+                const fingerprints = await fingerprintsNow(sitePath, result.applied);
                 try {
                     await writeWorkMeta(sitePath, {
                         appliedPatch: {
                             label,
                             appliedAt: new Date().toISOString(),
                             files: result.applied,
+                            fingerprints,
                             text: revertable ? patchText : null
                         }
                     });
@@ -2702,7 +3007,9 @@ ipcMain.handle('git:apply-patch', async (event, sitePath, options = {}) => {
 });
 
 ipcMain.handle('sites:mark-update-complete', async (_e, sitePath) => {
-    await writeWorkMeta(sitePath, { updateIncomplete: false });
+    // At site level, wherever the build finished: it rebuilt the one
+    // node_modules and build/ every branch shares (#475).
+    await mergeSiteMeta(sitePath, { updateIncomplete: false });
     return true;
 });
 
@@ -2861,16 +3168,19 @@ ipcMain.handle('site:status', async (_e, sitePath) => {
 			}
 		} catch {}
 
-		// The applied patch and the incomplete-update flag belong to the ticket
-		// being worked on, not to the site (#108) — otherwise switching tickets
-		// would carry the other one's "patch applied · Revert" banner over, and
-		// Revert would reverse its hunks against this ticket's tree.
+		// The applied patch belongs to the ticket being worked on, not to the
+		// site (#108) — otherwise switching tickets would carry the other one's
+		// "patch applied · Revert" banner over, and Revert would reverse its
+		// hunks against this ticket's tree.
 		const active = await activeBranch(sitePath);
 		const work = active.ref === TRUNK || !active.meta ? active.site : active.meta;
 		const prNumber = prNumberFromRef(active.ref);
 		const pullRequest = prNumber === null ? null : {
 			number: prNumber, returnTo: work.returnTo || TRUNK, headOid: work.headOid || null,
-			hasEdits: Boolean(work.headOid && (await resolveRef(sitePath, active.ref)) !== work.headOid)
+			hasEdits: Boolean(work.headOid && (await resolveRef(sitePath, active.ref)) !== work.headOid),
+			// What it changed, for "Changed files" (#669); null for a branch
+			// checked out before the app recorded it.
+			files: Array.isArray(work.files) ? work.files : null
 		};
 		// A site the old engine made (#385): the card says so and the write
 		// handlers refuse. A detector that fails answers false, the same as a
@@ -2905,9 +3215,9 @@ ipcMain.handle('site:status', async (_e, sitePath) => {
 			}
 			: null;
 
-		return { hasNodeModules, hasBuilt, projectType: project.id, skipInitWizard: Boolean(m.skipInitWizard), initialized: Boolean(m.initialized), installFailed: Boolean(m.installFailed), trunkOid, trunkDate, updateIncomplete: Boolean(work.updateIncomplete), tracTicket: m.tracTicket || null, ticketBehindTrunk, appliedPatch, pullRequest, legacy, mergeInProgress: merging };
+		return { hasNodeModules, hasBuilt, projectType: project.id, skipInitWizard: Boolean(m.skipInitWizard), initialized: Boolean(m.initialized), installFailed: Boolean(m.installFailed), buildFailed: Boolean(m.buildFailed), trunkOid, trunkDate, updateIncomplete: Boolean(m.updateIncomplete), tracTicket: m.tracTicket || null, ticketBehindTrunk, appliedPatch, pullRequest, legacy, mergeInProgress: merging };
 	} catch {
-		return { hasNodeModules: false, hasBuilt: false, projectType: getProjectType().id, skipInitWizard: false, initialized: false, installFailed: false, trunkOid: null, trunkDate: null, updateIncomplete: false, tracTicket: null, ticketBehindTrunk: false, appliedPatch: null, pullRequest: null, legacy: false, mergeInProgress: null };
+		return { hasNodeModules: false, hasBuilt: false, projectType: getProjectType().id, skipInitWizard: false, initialized: false, installFailed: false, buildFailed: false, trunkOid: null, trunkDate: null, updateIncomplete: false, tracTicket: null, ticketBehindTrunk: false, appliedPatch: null, pullRequest: null, legacy: false, mergeInProgress: null };
 	}
 });
 
@@ -3169,6 +3479,27 @@ async function ticketCheckoutRef(sitePath, ticketRef) {
     return await resolveRef(sitePath, ref) ? ref : ticketRef;
 }
 
+// Whether the number typed into the issue field is a pull request (#736). Its
+// own channel rather than a step of sites:set-ticket, so the renderer asks it
+// only of what the field was given, and a journey can answer it without
+// GitHub. A Core site has no GitHub issues to confuse it with.
+ipcMain.handle('github:is-pull-request', async (_e, sitePath, id) => withRegisteredSite(sitePath, async () => {
+	const meta = await readSiteMeta(sitePath);
+	const workItem = workItemFor(meta);
+	if (workItem.kind !== 'github-issue') return { ok: true, pullRequest: false };
+	// The id crosses IPC untrusted, so it is read by the same parser, with the
+	// same bound, as the link it is asked for.
+	const parsed = workItem.parseRef(String(id));
+	if (!parsed.ok) return { ok: false, error: parsed.error };
+	const { owner, repo } = projectTypeForSite(meta).upstream;
+	const answer = await isPullRequest(parsed.id, { repo: `${owner}/${repo}` });
+	if (!answer.known) {
+		logEvent('github', `could not tell whether #${parsed.id} on ${owner}/${repo} is a pull request, so linking it: ${answer.reason}`);
+		return { ok: true, pullRequest: false };
+	}
+	return { ok: true, pullRequest: answer.pullRequest, fixes: answer.fixes || [] };
+}));
+
 ipcMain.handle('sites:set-ticket', async (event, sitePath, ref, options) => withRegisteredSite(sitePath, async () => {
 	// Empty means unlink — the panel's Unlink button and a cleared field both
 	// land here, and neither is an error. The branch and its work stay; going
@@ -3293,24 +3624,30 @@ ipcMain.handle('sites:set-ticket', async (event, sitePath, ref, options) => with
 		({ baseOid } = await startTicketBranch(sitePath, parsed.id, { prefix }));
 	}
 
-	await mergeBranchMeta(sitePath, branchRef, {
-		tracTicket: parsed.id,
-		// Only when this flow is the one that created the branch. The
-		// existing-branch path used to read the recorded base and write it
-		// straight back, which rolled back a `branches:rebase` that moved it
-		// while the switch was running — the base is the one value a branch
-		// cannot recompute (#172), and a write is not the way to leave it
-		// alone.
-		...(baseOid === undefined ? {} : { baseOid }),
-		lastUsedAt: new Date().toISOString()
+	// One write for the branch's entry, the site's pointer to it and, on a
+	// carry, the applied-patch record (#474): stored one after another, a quit
+	// between them leaves the files on the branch and the record on trunk.
+	await changeSiteMeta(sitePath, (m) => {
+		const branches = { ...(m.branches || {}) };
+		branches[branchRef] = {
+			...(branches[branchRef] || {}),
+			tracTicket: parsed.id,
+			// Only when this flow is the one that created the branch. The
+			// existing-branch path used to read the recorded base and write it
+			// straight back, which rolled back a `branches:rebase` that moved it
+			// while the switch was running — the base is the one value a branch
+			// cannot recompute (#172), and a write is not the way to leave it
+			// alone.
+			...(baseOid === undefined ? {} : { baseOid }),
+			lastUsedAt: new Date().toISOString()
+		};
+		const next = { ...m, branches, tracTicket: parsed.id, currentBranch: checkoutRef };
+		// The record travels with the files (#236).
+		return carriedFrom === TRUNK ? carryAppliedPatch(next, branchRef) : next;
 	});
-	await mergeSiteMeta(sitePath, { tracTicket: parsed.id, currentBranch: checkoutRef });
-	if (carriedFrom === TRUNK) {
-		// The record travels with the files (#236), before the notice that
-		// says they arrived.
-		await carryAppliedPatch(sitePath, branchRef);
-		reportCarriedWork(event, sitePath, parsed.id);
-	}
+	// After the record has moved, so the notice that says the files arrived
+	// never reaches a renderer still reading the patch as trunk's.
+	if (carriedFrom === TRUNK) reportCarriedWork(event, sitePath, parsed.id);
 	return { ok: true, ticket: parsed.id, branch: checkoutRef, ...impact };
 }));
 
@@ -3408,9 +3745,16 @@ ipcMain.handle('branches:rebase', async (event, sitePath) => withRegisteredSite(
 		// resolving the scope is a Git spawn, and an apply or a discard landing
 		// in that window used to be replaced by this record, leaving a revert
 		// banner for a patch that is not there (#172).
-		await changeWorkMetaOn(sitePath, ref, (work) => (work.appliedPatch && work.appliedPatch.text
-			? { appliedPatch: { ...work.appliedPatch, text: null } }
-			: null));
+		//
+		// Its fingerprints go too (#669): the merge brings trunk's changes into
+		// files the patch wrote, and a file trunk changed is not one the
+		// contributor edited. Without them the record marks nothing, like one
+		// from before they were kept.
+		await changeWorkMetaOn(sitePath, ref, (work) => {
+			if (!work.appliedPatch || !(work.appliedPatch.text || work.appliedPatch.fingerprints)) return null;
+			const { fingerprints: _dropped, ...kept } = work.appliedPatch;
+			return { appliedPatch: { ...kept, text: null } };
+		});
 	}
 	return { ok: true, ticket: ticketIdFromRef(ref), from: result.from, to: result.to, rebased: result.rebased, parked: result.parked };
 }));
@@ -3484,7 +3828,7 @@ async function statPath(targetPath) {
 	return { isDirectory: stats.isDirectory(), isFile: stats.isFile(), isExecutable };
 }
 
-const editorLaunchDeps = () => ({ platform: process.platform, statPath });
+const editorLaunchDeps = () => ({ platform: process.platform, statPath, realPath: (p) => fs.promises.realpath(p) });
 
 const detectionDeps = () => ({
 	platform: process.platform,
@@ -3494,7 +3838,12 @@ const detectionDeps = () => ({
 
 // The editors on this machine. Detection stats a dozen or so absolute locations,
 // so it runs when the contributor opens the menu rather than on every load.
-ipcMain.handle('editor:list', async () => ({ detected: await detectEditors(detectionDeps()) }));
+// `names` is every editor the table knows on this platform, by id, so the
+// settings can name the one chosen once it is no longer installed (#738).
+ipcMain.handle('editor:list', async () => ({
+	detected: await detectEditors(detectionDeps()),
+	names: Object.fromEntries(editorCandidates({ platform: process.platform }).map(({ id, name }) => [id, name]))
+}));
 
 // The application the contributor just named, or null for "one this list does
 // not have" — which opens the file dialog, and is the reason no editor is ever
@@ -3510,7 +3859,10 @@ ipcMain.handle('editor:list', async () => ({ detected: await detectEditors(detec
 // plus the one a human picked in a native dialog.
 //
 // Everything after that is unchanged from when the path came out of the store.
-ipcMain.handle('editor:open', async (_e, sitePath, editorPath) => {
+//
+// `relPath`, when there is one, is a file of the site to open in it (#669):
+// editor-launch checks it is inside the site and there.
+ipcMain.handle('editor:open', async (_e, sitePath, editorPath, relPath = null) => {
 	let target = typeof editorPath === 'string' && editorPath !== '' ? editorPath : null;
 
 	if (target) {
@@ -3549,7 +3901,8 @@ ipcMain.handle('editor:open', async (_e, sitePath, editorPath) => {
 		sites: s.get('sites'),
 		pending: setupTracker.paths(),
 		spawn,
-		onRefused: (reason, description) => logEvent('editor', `refused to open ${description} — ${reason}`)
+		onRefused: (reason, description) => logEvent('editor', `refused to open ${description} — ${reason}`),
+		file: relPath ?? null
 	});
 });
 
@@ -3641,7 +3994,8 @@ ipcMain.handle('settings:set', async (_e, key, value) => {
 		isAbsolute: path.isAbsolute,
 		isDirectory: () => directory,
 		isLanguage: (tag) => known.some((language) => language.tag === tag),
-		isPhpVersion: (version) => phpVersions().includes(version)
+		isPhpVersion: (version) => phpVersions().includes(version),
+		isEditor: (id) => editorCandidates({ platform: process.platform }).some((candidate) => candidate.id === id)
 	});
 	if (!accepted.ok) return { ok: false, error: accepted.error };
 	await setPreference(key, accepted.value);
@@ -3656,14 +4010,34 @@ ipcMain.handle('settings:set', async (_e, key, value) => {
 
 // The fallback that needs no configuration at all — see site-registry.js for why
 // it is behind the same boundary as `sites:delete`.
-ipcMain.handle('dir:show', async (_e, sitePath) => {
+//
+// With `relPath`, a file of the site is selected in its folder instead (#669),
+// behind the same boundary and then the one editor-launch puts on a file:
+// inside the site, links followed, and there. `showItemInFolder` does nothing
+// at all for a path that is not there, which would be a link that did nothing.
+ipcMain.handle('dir:show', async (_e, sitePath, relPath = null) => {
 	const s = await getStore();
-	return revealRegisteredSite(sitePath, {
+	let refused = null;
+	const result = await revealRegisteredSite(sitePath, {
 		sites: s.get('sites'),
 		pending: setupTracker.paths(),
-		reveal: (target) => shell.openPath(target),
+		reveal: async (target) => {
+			if (relPath === null) return shell.openPath(target);
+			const { file, error } = await existingSiteFile(target, relPath, editorLaunchDeps());
+			if (error) {
+				refused = { ok: false, reason: REVEAL_REASONS.UNREADABLE_FILE, error };
+			} else if (!file) {
+				refused = { ok: false, reason: REVEAL_REASONS.MISSING_FILE };
+			} else {
+				shell.showItemInFolder(file);
+				return '';
+			}
+			logEvent('sites', `refused to reveal ${describeRefused(relPath)} — ${refused.reason}${error ? ` (${error})` : ''}`);
+			return refused.reason;
+		},
 		onRefused: (description) => logEvent('sites', `refused to reveal ${description} — not a registered site`)
 	});
+	return refused || result;
 });
 
 // What the terminal says when npm has exited but something it started still
@@ -3919,7 +4293,16 @@ ipcMain.handle('npm:run-script', async (event, directoryPath, scriptName, script
 		onLog: (type, data) => {
 			event.sender.send('npm:run-script:log', { runId, type, data });
 		},
-		onDone: (code) => {
+		onDone: async (code) => {
+			// The build's counterpart to installFailed, recorded before the done
+			// event for the same reason (#503): build/'s marker file is written
+			// part-way through, so a build that failed late reads as complete
+			// unless its outcome outlives the session.
+			if (scriptName === 'build') {
+				try { await mergeSiteMeta(directoryPath, { buildFailed: code !== 0 }); } catch (e) {
+					logError('npm', `could not record how the build in ${directoryPath} ended (code ${code}): ${String(e && e.message ? e.message : e)}`);
+				}
+			}
 			event.sender.send('npm:run-script:done', { runId, code });
 			untrackDirectoryChild(directoryPath, runningScripts[runId]);
 			delete runningScripts[runId];
@@ -3992,11 +4375,21 @@ function playgroundLogScope(sitePath) {
 	return `playground:${path.basename(sitePath)}#${suffix}`;
 }
 
+// Starts that have not spawned their server yet, by site, so that a stop
+// that comes while one still reads the store can cancel it (#723): nothing
+// else would, and the server would start with nothing in the window to stop
+// it.
+const playgroundStarts = {};
+
 ipcMain.handle('playground:start', async (event, sitePath) => {
+	const start = { cancelled: false };
+	playgroundStarts[sitePath] = start;
 	// Ensure a per-site SMTP server is running alongside the dev server and get its port
 	const smtp = await ensureSmtpServerForSite(sitePath).catch(() => null);
 	if (playgroundServers[sitePath]?.child) {
-		return { ok: true, url: playgroundServers[sitePath].url };
+		delete playgroundStarts[sitePath];
+		const { url, xdebug, xdebugHeldBy } = playgroundServers[sitePath];
+		return { ok: true, url, xdebug, ...(xdebugHeldBy ? { xdebugHeldBy } : {}) };
 	}
 	// How the site is served is the target's (#251). Core's build/ is a whole
 	// WordPress, mounted as the docroot; a Gutenberg checkout is a plugin,
@@ -4005,27 +4398,48 @@ ipcMain.handle('playground:start', async (event, sitePath) => {
 	// read here, once, and the map below keys on sitePath as before, so
 	// playground:stop and the quit sweep are untouched.
 	const serve = projectTypeForSite(await readSiteMeta(sitePath)).serve;
-	const isPluginMount = serve.strategy === 'plugin-mount';
-	const buildDir = path.join(sitePath, 'build');
 	// The PHP version and the debug flags the settings hold (#559), read at
 	// each start so a change applies to the next. A version the bundled
 	// Playground no longer has, after a bump, is passed over for the fallback.
 	const logScope = playgroundLogScope(sitePath);
+	// eslint-disable-next-line @wordpress/no-unused-vars-before-return -- this read is the start's last await, and the cancel check below has to come after it.
 	const settings = readSettings((await getStore()).get('preferences'));
+	// Stopped before it got here: nothing to spawn.
+	if (playgroundStarts[sitePath] === start) delete playgroundStarts[sitePath];
+	if (start.cancelled) {
+		logEvent(logScope, 'start cancelled before the server was spawned');
+		await stopSmtpServerForSite(sitePath).catch(() => {});
+		return { ok: false, cancelled: true };
+	}
+	const isPluginMount = serve.strategy === 'plugin-mount';
+	const buildDir = path.join(sitePath, 'build');
 	const phpVersion = phpVersions().includes(settings.phpVersion) ? settings.phpVersion : SETTINGS.phpVersion.fallback;
 	if (phpVersion !== settings.phpVersion) {
 		logEvent(logScope, `PHP ${settings.phpVersion} is set but this build does not have it; starting on PHP ${phpVersion}`);
 	}
+	// Every server sends Xdebug to the same port, and an editor cannot tell
+	// two apart, so one running server has it at a time (#723): a site started
+	// while another's server has it, even one still starting, starts without
+	// it, and the window is told whose it is. Read after the last await here,
+	// so two starts at once cannot both take it.
+	const xdebugHeldBy = settings.xdebug
+		? Object.keys(playgroundServers).find((other) => other !== sitePath && playgroundServers[other]?.child && playgroundServers[other].xdebug) || null
+		: null;
 	const serveConfig = {
 		...(isPluginMount
 			? { strategy: 'plugin-mount', pluginDir: sitePath, pluginSlug: serve.pluginSlug }
 			: { strategy: 'docroot', docroot: buildDir }),
 		phpVersion,
-		debug: { wpDebug: settings.wpDebug, scriptDebug: settings.scriptDebug }
+		debug: { wpDebug: settings.wpDebug, scriptDebug: settings.scriptDebug },
+		xdebug: settings.xdebug && !xdebugHeldBy
 	};
+	if (xdebugHeldBy) logEvent(logScope, `Xdebug is set, but the server for ${xdebugHeldBy} has it; starting without it`);
+	// What the window is told of Xdebug: whether this server has it, and whose
+	// server has it when the setting is on and this one does not.
+	const xdebugReport = { xdebug: serveConfig.xdebug, ...(xdebugHeldBy ? { xdebugHeldBy } : {}) };
 	const serveCwd = isPluginMount ? sitePath : buildDir;
 	const runnerPath = path.join(__dirname, 'server-runner.js');
-	logEvent(logScope, `starting ${serve.strategy} server for ${serveCwd} on PHP ${phpVersion}, WP_DEBUG ${settings.wpDebug ? 'on' : 'off'}, SCRIPT_DEBUG ${settings.scriptDebug ? 'on' : 'off'} (smtp port ${(smtp && smtp.port) ? smtp.port : 25})`);
+	logEvent(logScope, `starting ${serve.strategy} server for ${serveCwd} on PHP ${phpVersion}, WP_DEBUG ${settings.wpDebug ? 'on' : 'off'}, SCRIPT_DEBUG ${settings.scriptDebug ? 'on' : 'off'}, Xdebug ${serveConfig.xdebug ? 'on' : 'off'} (smtp port ${(smtp && smtp.port) ? smtp.port : 25})`);
 	const child = spawnRunner(runnerPath, [JSON.stringify(serveConfig)], {
 		cwd: serveCwd,
 		extraEnv: {
@@ -4038,7 +4452,9 @@ ipcMain.handle('playground:start', async (event, sitePath) => {
 			WP_MAIL_SMTP_PASS: ''
 		}
 	});
-	playgroundServers[sitePath] = { child };
+	// What the server started with, which the window shows rather than the
+	// setting: a change to the setting applies at the next start (#723).
+	playgroundServers[sitePath] = { child, ...xdebugReport };
 	let resolved = false;
 	let pendingResolve = null;
 	let timeoutId = null;
@@ -4053,10 +4469,10 @@ ipcMain.handle('playground:start', async (event, sitePath) => {
 			resolved = true;
 			playgroundServers[sitePath].url = match[1].trim();
 			logEvent(logScope, `server ready at ${playgroundServers[sitePath].url}`);
-			event.sender.send('playground:url', { sitePath, url: playgroundServers[sitePath].url });
+			event.sender.send('playground:url', { sitePath, url: playgroundServers[sitePath].url, ...xdebugReport });
 			if (typeof pendingResolve === 'function') {
 				clearTimeout(timeoutId);
-				pendingResolve({ ok: true, url: playgroundServers[sitePath].url });
+				pendingResolve({ ok: true, url: playgroundServers[sitePath].url, ...xdebugReport });
 				pendingResolve = null;
 			}
 		}
@@ -4107,7 +4523,12 @@ ipcMain.handle('playground:start', async (event, sitePath) => {
 	// into "fails loudly" (issue #73): on expiry the child is killed — which
 	// fires the close handler and the playground:stopped event — and the
 	// renderer surfaces the returned error.
-	const START_TIMEOUT_MS = 120000;
+	//
+	// With Xdebug, Playground's own requests while the server starts connect
+	// to the editor as well, so a contributor paused on a breakpoint there has
+	// a server that is waiting, not hung (#723), so it has longer. The window
+	// can cancel a start, so the limit is only for a start nobody cancels.
+	const START_TIMEOUT_MS = serveConfig.xdebug ? 15 * 60 * 1000 : 120000;
 	return new Promise((resolve) => {
 		pendingResolve = resolve;
 		timeoutId = setTimeout(() => {
@@ -4127,7 +4548,11 @@ ipcMain.handle('playground:start', async (event, sitePath) => {
 
 ipcMain.handle('playground:stop', async (_event, sitePath) => {
 	const server = playgroundServers[sitePath];
-	if (!server?.child) return { ok: true };
+	if (!server?.child) {
+		// A start that has not spawned yet stops itself when it gets there.
+		if (playgroundStarts[sitePath]) playgroundStarts[sitePath].cancelled = true;
+		return { ok: true };
+	}
 	try {
 		// The runner spawns the PHP-WASM server under it, so the same tree kill the
 		// quit sweep uses (#83) is what actually stops the site (#146).

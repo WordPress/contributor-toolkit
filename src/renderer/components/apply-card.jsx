@@ -21,6 +21,7 @@ function PullRequestField({ words, entry }) {
       <div className="inline-field">
         <InputControl
           label={words.prLabel}
+          placeholder={words.prExample}
           value={entry.value}
           disabled={entry.disabled}
           onChange={(event) => entry.onChange(event.currentTarget.value)}
@@ -325,8 +326,11 @@ export function ApplyPreviewDialog({ preview, pr, warnings, cueId, applyDisabled
                     </Notice.Description>
                   </Notice.Root>
                 ) : null}
+                {/* Where the work item's edits go while the PR is checked out (#672). */}
+                {words.setAsideNote ? <Text variant="body-sm">{words.setAsideNote}</Text> : null}
                 {words.skipped ? <Text variant="body-sm">{words.skipped}</Text> : null}
                 {words.installNote ? <Text variant="body-sm">{words.installNote}</Text> : null}
+                {words.trunkNote ? <Text variant="body-sm">{words.trunkNote}</Text> : null}
               </Stack>
             </Dialog.Content>
             <Dialog.Footer>
