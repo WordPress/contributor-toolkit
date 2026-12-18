@@ -22,7 +22,8 @@ base="$(gh pr view --json baseRefName --jq .baseRefName)" || {
   echo "Could not determine the PR base; verify it before continuing."
   exit 1
 }
-# For a confirmed no-PR review, use `base=trunk` instead of the assignment above.
+# For a confirmed no-PR review, use `base=trunk` instead of the assignment above, or
+# `base=release/X.Y` for a branch cut from that line branch (a version bump or a backport).
 git fetch origin "$base"
 git diff --stat "origin/$base"...HEAD
 git diff "origin/$base"...HEAD
@@ -32,7 +33,7 @@ git diff --cached
 git ls-files --others --exclude-standard
 ```
 
-For a PR, its configured base is the comparison base — including when it is another PR in a stack. Without a PR, first confirm that state, then use `base=trunk` as shown; name that assumption in the report instead of claiming the review covers a future stacked PR. A failed PR lookup does not prove that no PR exists: stop and verify the base rather than silently choosing `trunk`. `git status` is an inventory, not an inspection: review unstaged and staged diffs separately, and inspect the contents of every untracked file (including files in an untracked directory) that is in scope. The author is about to commit local work, so it is in scope too; ignored files are not, unless the change deliberately affects ignore rules.
+For a PR, its configured base is the comparison base — including when it is another PR in a stack. Without a PR, first confirm that state, then use `base=trunk`, or the line branch the work was cut from, as shown; name that assumption in the report instead of claiming the review covers a future stacked PR. A failed PR lookup does not prove that no PR exists: stop and verify the base rather than silently choosing `trunk`. `git status` is an inventory, not an inspection: review unstaged and staged diffs separately, and inspect the contents of every untracked file (including files in an untracked directory) that is in scope. The author is about to commit local work, so it is in scope too; ignored files are not, unless the change deliberately affects ignore rules.
 
 When a deterministic check fails, do not assign it to the branch merely because a historical run on `trunk` was clean. Verify the selected base, compare the failure against it when attribution is uncertain, and report the uncertainty rather than treating a baseline failure as a branch finding.
 
