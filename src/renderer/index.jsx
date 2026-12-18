@@ -480,12 +480,12 @@ function App({ settingsState }) {
   }, [setSiteMeta]);
 
   // Lets a SiteRow push meta changes (trunk date, update-incomplete flag)
-  // into App's copy so the sidebar staleness dots update without a restart.
+  // into App's copy so the sidebar staleness icons update without a restart.
   const onSiteMetaPatch = useCallback((sitePath, patch) => {
     setSiteMeta((m) => ({ ...(m || {}), [sitePath]: { ...(m?.[sitePath] || {}), ...patch } }));
   }, [setSiteMeta]);
 
-  // What each site's view last said of its server, by path, for the dot the
+  // What each site's view last said of its server, by path, for the icon the
   // sites list draws before every name. A server lives in its site's view,
   // open or not, so the view is the one thing that knows, and it reports
   // each change here; a report of null, from a view on its way out, takes

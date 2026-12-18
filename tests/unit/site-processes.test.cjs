@@ -199,3 +199,9 @@ test('the header\'s tooltip says what the process is doing and what a press does
 	assert.equal(processTip(watchProcess({ state: 'watching', compiling: true })), 'Build compiling\nStop build');
 	assert.equal(processTip(watchProcess({ state: 'paused' })), 'Build paused\nStart build');
 });
+
+test('the header\'s tooltip says why a process is failed, not that it is stopped', () => {
+	assert.equal(processTip(serverProcess({ failure: 'stopped' })), 'The development server stopped by itself. Its last lines are in the Logs.\nStart server');
+	assert.equal(processTip(serverProcess({ failure: 'start' })), 'The development server could not start. Its last lines are in the Logs.\nStart server');
+	assert.equal(processTip(watchProcess({ state: 'exited', exitCode: 1 })), 'The build watch ended by itself, with exit code 1. Its last lines are in the Logs.\nStart build');
+});

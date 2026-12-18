@@ -62,7 +62,7 @@ function watchReadyPattern(build) {
  * not there to serve: on a built site it would spend 20 s on macOS, minutes
  * on Windows (#499), to arrive at the build/ the site already has, while the
  * server waits with nothing to do. So there the server starts at once, and
- * the watch is left for Start build watch or for an apply, which builds on
+ * the watch is left for Start build or for an apply, which builds on
  * its own when no watch is running.
  *
  * build/ is only "there" when nothing has been tearing it down: a watch that

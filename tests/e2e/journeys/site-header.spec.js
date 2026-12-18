@@ -428,8 +428,8 @@ test( 'a header short of room keeps the site\'s name, and every action in it by 
 
 	// Two widths, each with the sites list open: the width of the smallest
 	// screen the suite runs on, where the header is short of room for the
-	// processes' words, and the smallest the window can be made, where it is
-	// short of room for the review button's too.
+	// actions' whole words, and the smallest the window can be made, where
+	// the processes are their icons alone.
 	const resizeTo = ( width ) => app.evaluate( ( { BrowserWindow }, wanted ) => {
 		const win = BrowserWindow.getAllWindows()[ 0 ];
 		const [ minWidth, minHeight ] = win.getMinimumSize();

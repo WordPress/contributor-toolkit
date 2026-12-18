@@ -44,7 +44,7 @@
  * details; the third goes through the header.
  *
  * The sites list says the same of every site before its name, with the
- * header's dot: the first journey reads it there at each turn. The dot is
+ * header's icon: the first journey reads it there at each turn. The icon is
  * drawn in the row that names the entry, not inside the entry, so it is
  * found from the row, and what it stands for is in the entry's name.
  *
@@ -556,7 +556,7 @@ test( 'on a project whose watcher rebuilds everything, the server waits for a fi
 	// The logs were left on the watch's tab, which the watch's own build
 	// selected; what the server says is on the server's.
 	await ui.logTab( page, 'Server' ).click();
-	await expect( line( 'build/ is complete: starting the server without the build watch. Start build watch to compile edits on save.' ) ).toBeVisible();
+	await expect( line( 'build/ is complete: starting the server without the build watch. Click Start build to compile edits on save.' ) ).toBeVisible();
 	await expect.poll( async () => ( await server.asked() ).starts ).toHaveLength( 2 );
 	await server.heard();
 	expect( ( await server.asked() ).scripts ).toHaveLength( 3 );

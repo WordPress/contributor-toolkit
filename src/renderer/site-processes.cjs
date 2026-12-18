@@ -139,13 +139,14 @@ function watchProcess({ state = 'idle', compiling = false, exitCode = null, exit
  * What the header's button says to a pointer over it (#741): what the
  * process is doing, and what a press does. The words on the button are the
  * second, and give way to the process's name when the header is short of
- * room, so the tooltip says both.
+ * room, so the tooltip says both. A failed process is labelled as a stopped
+ * one is, so there its `detail` says what the cross means.
  *
- * @param {{label: string, toggle: string}} process What serverProcess or watchProcess returned.
+ * @param {{status: string, label: string, toggle: string, detail: string}} process What serverProcess or watchProcess returned.
  * @return {string} The two, one to a line.
  */
-function processTip({ label, toggle }) {
-	return `${label}\n${toggle}`;
+function processTip({ status, label, toggle, detail }) {
+	return `${status === 'failed' ? detail : label}\n${toggle}`;
 }
 
 /**
