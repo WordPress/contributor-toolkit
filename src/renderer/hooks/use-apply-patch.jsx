@@ -336,6 +336,9 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
   const previewPr = async (pr) => {
     clearApplyError();
     setApplyNotice('');
+    // A question about trunk's edits left by an earlier switch is not about
+    // this one, and the preview would open hidden behind it.
+    setBlockedByTrunkWork(null);
     setFetchingPr(pr.number);
     try {
       const preview = await window.api.previewPullRequest(sitePath, pr.number);
@@ -380,6 +383,7 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
   const previewAttachment = async (att) => {
     clearApplyError();
     setApplyNotice('');
+    setBlockedByTrunkWork(null);
     setFetchingAttachment(att.url);
     try {
       const res = await window.api.fetchTracAttachment(att.url);
@@ -431,6 +435,10 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
     const impact = planWatchImpact({ needsInstall: false, watcherActive, watchRebuildsOnStart, wholeTree: true });
     clearApplyError();
     setApplyNotice('');
+    // The question this checkout may raise is asked again below if it still
+    // stands; one left by an earlier switch would otherwise outlive a
+    // checkout that worked.
+    setBlockedByTrunkWork(null);
     setApplyKind(leaving ? 'leave-pr' : 'pr');
     setApplyNeedsInstall(Boolean(preview?.needsInstall));
     setApplyBuildByWatcher(impact.buildBy);
