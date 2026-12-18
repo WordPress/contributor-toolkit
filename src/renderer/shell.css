@@ -1349,6 +1349,7 @@ body {
 .ticket-card h2,
 .ticket-card h3,
 .ticket-list-card h2,
+.ticket-finder-card h2,
 .setup-checklist h2,
 .trunk-update-card h2,
 .apply-card h2 {
@@ -1887,4 +1888,60 @@ body {
 
 .ticket-heading-above {
   order: -1;
+}
+
+/* The ticket finder (#745): one row a ticket, a rule between rows. Design
+   system colours only, so it follows the light, dark and custom themes. */
+.ticket-finder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ticket-finder-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wpds-dimension-gap-xs);
+  padding-block: var(--wpds-dimension-padding-md);
+}
+
+.ticket-finder-row:first-child {
+  padding-block-start: 0;
+}
+
+.ticket-finder-row + .ticket-finder-row,
+.ticket-finder-pager {
+  border-block-start: var(--wpds-border-width-xs) solid var(--wpds-color-stroke-surface-neutral-weak);
+}
+
+.ticket-finder-summary {
+  font-weight: var(--wpds-typography-font-weight-emphasis);
+}
+
+.ticket-finder-details {
+  padding-inline-start: var(--wpds-dimension-padding-lg);
+  border-inline-start: var(--wpds-border-width-xs) solid var(--wpds-color-stroke-surface-neutral-weak);
+}
+
+/* Trac wiki text as written: its line breaks kept, long words broken. */
+.ticket-finder-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 16em;
+  overflow-y: auto;
+  color: var(--wpds-color-foreground-content-neutral-weak);
+}
+
+.ticket-finder-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wpds-dimension-gap-sm) var(--wpds-dimension-gap-lg);
+  padding-block-start: var(--wpds-dimension-padding-md);
+}
+
+.ticket-finder-empty {
+  text-align: center;
+  margin-inline: auto;
 }

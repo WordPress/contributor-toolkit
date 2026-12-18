@@ -323,6 +323,28 @@ const readPatchButton = ( page ) => page.getByRole( 'button', { name: 'Apply…'
 const ticketListCard = ( page ) =>
 	page.getByRole( 'region', { name: /^(Other|Your) (tickets|issues) on this site$/ } );
 
+/**
+ * The ticket finder (#745): open Trac tickets in three tabs, under the
+ * work-item card.
+ *
+ * @param {Object} page
+ * @return {Object} The locator.
+ */
+const ticketFinderCard = ( page ) => page.getByRole( 'region', { name: 'Find a ticket', exact: true } );
+
+/**
+ * A finder row's way to start on its ticket, named by what it says and then
+ * the row's number: "Work on this ticket #61234", or "Continue this ticket"
+ * for a ticket the site already has work on.
+ *
+ * @param {Object}        page
+ * @param {number|string} ticket
+ * @param {string}        [label]
+ * @return {Object} The locator.
+ */
+const finderStartButton = ( page, ticket, label = 'Work on this ticket' ) =>
+	ticketFinderCard( page ).getByRole( 'button', { name: `${ label } #${ ticket }`, exact: true } );
+
 // A row's button is named by what it shows and then its ticket's number.
 // What it shows is asked of the module that words the card, so that the two
 // cannot part without a journey going red.
@@ -578,6 +600,8 @@ module.exports = {
 	openWorkItemButton,
 	workItemNumber,
 	ticketListCard,
+	ticketFinderCard,
+	finderStartButton,
 	switchBackButton,
 	continueWorkingButton,
 	deleteWorkButton,

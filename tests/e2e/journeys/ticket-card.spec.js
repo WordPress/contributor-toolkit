@@ -119,10 +119,11 @@ test( 'the card links a ticket, says what Trac and GitHub say of it, and sends e
 	await expect( ui.linkTicketButton( card ) ).toBeDisabled();
 	await expect( button( 'Unlink' ) ).toHaveCount( 0 );
 
-	// INVARIANT — a newcomer with no ticket is sent to where one can be
-	// found, in the browser.
-	await button( 'Browse good first bugs on Trac' ).click();
-	await expect.poll( async () => ( await outside.asked() ).opened ).toEqual( [ 'https://core.trac.wordpress.org/tickets/good-first-bugs' ] );
+	// INVARIANT — on Trac a newcomer with no ticket finds one in the ticket
+	// finder under the card (#745), which takes the place of the card's own
+	// link out to Trac.
+	await expect( button( 'Browse good first bugs on Trac' ) ).toHaveCount( 0 );
+	await expect( page.getByRole( 'heading', { name: 'Find a ticket', exact: true } ) ).toBeVisible();
 
 	// INVARIANT — linking reads the ticket's pull requests and the ticket
 	// itself, once each, with nothing more pressed.
@@ -139,8 +140,8 @@ test( 'the card links a ticket, says what Trac and GitHub say of it, and sends e
 	const ticket = button( FROM_TRAC.ticket.summary );
 	await expect( ticket ).toHaveAttribute( 'title', 'Open in Trac' );
 	await ticket.click();
-	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 2 );
-	expect( ( await outside.asked() ).opened[ 1 ] ).toBe( TICKET_URL );
+	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 1 );
+	expect( ( await outside.asked() ).opened[ 0 ] ).toBe( TICKET_URL );
 
 	// INVARIANT — under it, what Trac said of the ticket: its status, and
 	// the facts a contributor would otherwise find out on Trac (#292).
@@ -154,8 +155,8 @@ test( 'the card links a ticket, says what Trac and GitHub say of it, and sends e
 	await expect( fact( 'Keywords' ) ).toHaveText( 'has-patch' );
 	await expect( button( 'has-patch' ) ).toBeVisible();
 	await fact( 'Component' ).getByRole( 'button', { name: 'General', exact: true } ).click();
-	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 3 );
-	expect( ( await outside.asked() ).opened[ 2 ] ).toBe( COMPONENT_URL );
+	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 2 );
+	expect( ( await outside.asked() ).opened[ 1 ] ).toBe( COMPONENT_URL );
 	// Read, so there is nothing left to read.
 	await expect( ui.readTicketDetailsButton( card ) ).toHaveCount( 0 );
 	await expect( button( 'Show Trac attachments' ) ).toHaveCount( 0 );
@@ -184,15 +185,15 @@ test( 'the card links a ticket, says what Trac and GitHub say of it, and sends e
 	await expect( row( '#13012' ).getByText( `Updated ${ day( PULL_REQUESTS[ 1 ].updatedAt ) }`, { exact: true } ) ).toBeVisible();
 	await expect( row( '#12990' ).getByText( 'Merged', { exact: true } ) ).toBeVisible();
 	await row( '#13245' ).getByRole( 'button', { name: 'Docs: correct the default', exact: true } ).click();
-	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 4 );
-	expect( ( await outside.asked() ).opened[ 3 ] ).toBe( PULL_REQUESTS[ 0 ].url );
+	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 3 );
+	expect( ( await outside.asked() ).opened[ 2 ] ).toBe( PULL_REQUESTS[ 0 ].url );
 
 	// INVARIANT — an attachment says who uploaded it, when and how large,
 	// and its name is the way to it on Trac.
 	await expect( row( `${ TICKET }.diff` ).getByText( 'by janedoe · 6 weeks ago · 3.2 KB', { exact: true } ) ).toBeVisible();
 	await row( `${ TICKET }.diff` ).getByRole( 'button', { name: `${ TICKET }.diff`, exact: true } ).click();
-	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 5 );
-	expect( ( await outside.asked() ).opened[ 4 ] ).toBe( ATTACHMENT_URL );
+	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 4 );
+	expect( ( await outside.asked() ).opened[ 3 ] ).toBe( ATTACHMENT_URL );
 	// INVARIANT — and each of the four can be read before it is applied.
 	await expect( ui.readPatchButton( card ) ).toHaveCount( 4 );
 } );

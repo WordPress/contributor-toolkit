@@ -1,0 +1,87 @@
+﻿id,Summary,Status,Owner,Type,Component,Keywords,Milestone,Created,Modified,Description
+66739,PHPStan code quality improvements for 7.3,reviewing,westonruter,task (blessed),General,good-first-bug has-patch has-unit-tests,7.3,11/19/2026 04:16:23 AM,12/02/2026 10:05:37 PM,"This ticket is for various code quality issues and improvements surfaced via PHPStan.
+
+PHPStan was integrated into the development workflow in #61175, and the rule level was bumped from 0 to 5 in #64680, with existing errors suppressed with [https://phpstan.org/user-guide/baseline baselines].
+
+Anyone looking for code quality issues to fix should look at the errors in the baselines in [https://github.com/WordPress/wordpress-develop/tree/trunk/tests/phpstan/baselines tests/phpstan/baselines]. Priority should be given to errors which are on the lower [https://phpstan.org/user-guide/rule-levels rule levels]. 
+
+Baselines added for each rule level:
+
+1. r63019
+2. r63020
+2. r63021 & r63022
+4. r63023
+5. r63024
+
+👉 Please do not open PRs which fix all errors at once, or even all errors in one error-specific baseline, unless there are just a few. Conversely, avoid opening a PR to just fix a single error out of many, unless it is justified. Try to keep PRs organized by component or by file. PRs can be opened referencing this Trac ticket, avoiding the need to open a ticket for these ongoing improvements. Code archeology will often be needed to understand why a given error exists and this discovery should be included in each PR as background.
+
+For information about how to use PHPStan in the wordpress-develop codebase, see the [https://github.com/WordPress/wordpress-develop/tree/trunk/tests/phpstan#readme README]. In particular, note how baselines are regenerated after errors are fixed.
+
+In addition to the level 5 rule level error baselines, there is now a set of '''strict baselines for rule level 10'''. The [https://github.com/WordPress/wordpress-develop/tree/trunk/phpstan-strict.neon.dist phpstan-strict.neon.dist] configuration In [https://github.com/WordPress/wordpress-develop/tree/trunk/tests/phpstan/baselines-strict tests/phpstan/baselines-strict] you can find a subset of `paths` in the project which have been opted-in to the highest rule level. The paths listed either completely pass at level 10 or do so nearly. So at the same time as rule level 5 errors are addressed in the default baselines, stricter errors can also be addressed in the strict baselines. The intention is that additional paths can be added to `phpstan-strict.neon.dist` until all paths are covered, and then `phpstan-strict.neon.dist` can be eliminated by merging it into `phpstan.neon.dist` so the entire project is strict.
+
+Beyond WordPress core, there is a parallel effort in Gutenberg. All rule level 5 errors have already been fixed in Gutenberg, and the same [https://github.com/WordPress/gutenberg/pull/87051 strict configuration] is being added as well. See the current [https://github.com/WordPress/gutenberg/blob/trunk/tools/phpstan/baseline-strict.neon baselined strict errors], and consider adding more `paths` to the [https://github.com/WordPress/gutenberg/blob/trunk/phpstan-strict.neon.dist phpstan-strict.neon.dist].
+
+Previously:
+
+- #65817 (7.2)
+- #64898 (7.1)
+- #64238 (7.0)
+- #63268 (6.9)
+- #52217 (6.8)
+- #59653 (6.6)
+- #58852 (6.4)
+- #57782 (6.3)
+- #51423 (6.2)
+"
+66780,About page: Icons are hard to see in High Contrast Mode,accepted,joedolson,defect (bug),General,good-first-bug has-patch,7.3,11/23/2026 09:55:16 AM,12/02/2026 12:43:20 PM,"The About page has four SVG icons, in the following sections:
+
+- Performance
+- Accessibility
+- WordPress 7.2 Release Notes
+- WordPress 7.2 Field Guide
+
+The paths in these icons have a hardcoded fill of `#1e1e1e`, which makes them hard to see in High Contrast Mode with a dark theme. The Field Guide icon is barely visible only because its path also has a thin white stroke, so just its outline shows. This problem has probably existed since WordPress 6.6, when the light background behind each icon was removed.
+
+We should use `currentColor` instead, so that the icons follow the text color and are rendered in the system color in High Contrast Mode. The white stroke on the Field Guide icon would then no longer be needed."
+40353,Site URL and Home URL inputs are not properly validating,assigned,loru88,defect (bug),"Options, Meta APIs",good-first-bug has-patch,Awaiting Review,04/04/2017 12:33:11 PM,12/02/2026 02:08:11 AM,"In wp-admin/options-general.php > General settings the URLs not properly validating. I tried the following with WordPress address (URL) input:
+
+http://local.mysite. com
+http://local.my?site.com
+http://local.my*site.com
+
+In all three cases WP saves the entry and then the page breaks! A proper handling is required."
+64588,Update message slightly uneven,new,,defect (bug),Upgrade/Install,good-first-bug has-screenshots has-patch needs-testing,Awaiting Review,02/03/2026 03:03:40 PM,12/01/2026 06:35:46 AM,"After updating a plugin there's a message ""Plugin updated successfully. More details."" The margin is 1px off. It has a top margin of 6px and a bottom margin of 7px. Because it's only 1px, it's hard to show.
+
+The values are calculated by
+
+
+{{{
+.notice p, .notice-title, div.updated p, div.error p, .form-table td .notice p {
+    margin: 0.5em 0;
+}}}
+
+The computed values are 6.5px. I assume one time it gets rounded down, on time up."
+66815,REST API: Use consistent ISO 8601 spelling in parameter descriptions,new,,defect (bug),REST API,good-first-bug has-patch has-unit-tests,Awaiting Review,11/25/2026 04:23:39 AM,11/26/2026 06:17:40 AM,"While reviewing the WordPress 7.2 translation strings, I noticed that the new Abilities API descriptions use `ISO 8601`, while six existing REST API parameter descriptions use `ISO8601`.
+
+The [https://www.iso.org/ISO-house-style.html ISO House Style] uses a space between `ISO` and the standard number in its examples. I suggest updating all six REST API descriptions to use `ISO 8601` for consistency.
+
+Example:
+
+ * Current: `Limit response to posts published before a given ISO8601 compliant date.`
+ * Proposed: `Limit response to posts published before a given ISO 8601 compliant date.`
+
+Search for `ISO8601 compliant date` in the following files:
+
+ * `src/wp-includes/rest-api/endpoints/class-wp-rest-posts-controller.php` — four descriptions for filtering posts by publication or modification date.
+ * `src/wp-includes/rest-api/endpoints/class-wp-rest-comments-controller.php` — two descriptions for filtering comments by publication date.
+
+The change is limited to the translatable English descriptions. REST API date parsing and validation are unaffected.
+
+[https://translate.wordpress.org/projects/wp/dev/ja/default/?filters%5Bterm%5D=iso&filters%5Bterm_scope%5D=scope_any&filter=Apply+Filters Related strings on translate.wordpress.org]
+
+I noticed this inconsistency myself while reviewing the WordPress 7.2 translation strings and used AI to help translate my report from Japanese into English."
+36259,Switching language should update date and time formats,assigned,vagios,defect (bug),I18N,good-first-bug changes-requested has-patch has-unit-tests,Future Release,03/16/2016 07:43:07 AM,11/25/2026 03:34:47 PM,"Previously: #11226
+
+1. Install WordPress in English.
+2. Switch language to Russian.
+3. Date and time formats in General Settings are still `F j, Y` and `g:i a`, which doesn't make sense for Russian and doesn't match the locale defaults (`d.m.Y` and `H:i`, respectively)."
