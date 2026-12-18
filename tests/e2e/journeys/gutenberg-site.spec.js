@@ -34,8 +34,11 @@ test( 'a Gutenberg site is tagged, works on a GitHub issue under issue/, and tur
 		// fixture's own pull request is one, and so are 4497, whose
 		// description closes 4498 and issue 70001, and 4498, which closes
 		// nothing. On the real repository 71234 is a pull request as well.
+		// Each number it is asked about is recorded, so a check that should
+		// not have happened can fail by name too.
 		ipcMain.removeHandler( 'github:is-pull-request' );
 		ipcMain.handle( 'github:is-pull-request', ( _e, _sitePath, id ) => {
+			global.__pullRequestChecks = ( global.__pullRequestChecks || [] ).concat( id );
 			if ( id === 4497 ) return { ok: true, pullRequest: true, fixes: [ 4498, 70001 ] };
 			return { ok: true, pullRequest: id === pr || id === 4498, fixes: [] };
 		} );
@@ -93,6 +96,21 @@ test( 'a Gutenberg site is tagged, works on a GitHub issue under issue/, and tur
 	await page.getByRole( 'button', { name: 'Link #70001', exact: true } ).click();
 	await expect( ui.workItemNumber( page, 70001 ) ).toBeVisible( { timeout: 30_000 } );
 	expect( branches( site.dir ) ).toContain( 'issue/70001' );
+	await ui.unlinkButton( page ).click();
+	await expect( ui.issueField( page ) ).toBeVisible( { timeout: 30_000 } );
+
+	// INVARIANT — a number that already has a branch here is linked again
+	// without asking GitHub, the way the branch list's own switch goes back to
+	// it (#747). The check is made before the link starts, so once the card
+	// names the issue, any check would already have been recorded.
+	const checksOf = ( id ) => app.evaluate( ( _electron, n ) => ( global.__pullRequestChecks || [] ).filter( ( asked ) => asked === n ).length, id );
+	// Once already: taking the offer asked, before 70001 had a branch.
+	const checkedBefore = await checksOf( 70001 );
+	expect( checkedBefore ).toBe( 1 );
+	await field.fill( '70001' );
+	await ui.linkIssueButton( page ).click();
+	await expect( ui.workItemNumber( page, 70001 ) ).toBeVisible( { timeout: 30_000 } );
+	expect( await checksOf( 70001 ) ).toBe( checkedBefore );
 	await ui.unlinkButton( page ).click();
 	await expect( ui.issueField( page ) ).toBeVisible( { timeout: 30_000 } );
 

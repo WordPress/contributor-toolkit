@@ -152,7 +152,7 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
   // issues a refusal offers both come through here, because a pull request's
   // "Fixes #N" can name another pull request (#748).
   const linkChecked = useCallback(async (ref) => {
-    const id = issueToCheck(workItem, ref);
+    const id = issueToCheck(workItem, ref, ticketBranches.branches);
     if (id !== null) {
       setTicketSaving(true);
       setTicketError('');
@@ -173,7 +173,7 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
       }
     }
     return saveTicket(ref);
-  }, [saveTicket, workItem, sitePath]);
+  }, [saveTicket, workItem, sitePath, ticketBranches]);
   // Called from a button's onClick too, so the event it passes is ignored.
   const linkTicket = useCallback(() => linkChecked(ticketInput), [linkChecked, ticketInput]);
   const linkOfferedIssue = useCallback((issue) => linkChecked(String(issue)), [linkChecked]);

@@ -117,14 +117,26 @@ function parseIssueRef(input, { repoPath = 'WordPress/gutenberg' } = {}) {
  * mix-up to catch, and input the parser refuses is refused by the link itself,
  * with the parser's own message.
  *
- * @param {{kind: string, parseRef: Function}} workItem The site's work-item provider.
- * @param {string}                             input    What the contributor typed.
+ * Nor is a number that already has a branch on the site (#747). Linking it goes
+ * back to work already here, which the branch list's own switch does without
+ * asking, so the check would only cost a wait and a request from GitHub's
+ * shared 60 an hour. That holds for every branch the list reads from disk,
+ * including ones the check never saw: one a release before #749 made for a
+ * pull request's number, or one made by hand. Linking either goes back to the
+ * work on it, as the switch would; refusing it would only take away the
+ * field's way back to that work.
+ *
+ * @param {{kind: string, parseRef: Function}} workItem   The site's work-item provider.
+ * @param {string}                             input      What the contributor typed.
+ * @param {Array<{ticketId: number}>}          [branches] The site's work-item branches, as `branches:list` reports them.
  * @return {number|null}
  */
-function issueToCheck(workItem, input) {
+function issueToCheck(workItem, input, branches = []) {
 	if (!workItem || workItem.kind !== 'github-issue') return null;
 	const parsed = workItem.parseRef(input);
-	return parsed.ok ? parsed.id : null;
+	if (!parsed.ok) return null;
+	if (branches.some((branch) => branch.ticketId === parsed.id)) return null;
+	return parsed.id;
 }
 
 /**
