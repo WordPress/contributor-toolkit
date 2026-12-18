@@ -7400,6 +7400,20 @@ test('the folder can be revealed while it is still being cloned, without being r
 	assert.deepEqual(settings.values.sites, [siteDir], 'and it is registered once the clone finishes');
 });
 
+test('sites:getAll says a setup is in flight while the clone runs, and not once it ends', async () => {
+	const { main, inside, siteDir } = await runSetup({
+		duringClone: async ({ main: m }) => m.invoke('sites:getAll')
+	});
+	assert.deepEqual(inside, { sites: [], siteMeta: {}, setupInFlight: true });
+
+	const finished = await main.invoke('sites:getAll');
+	assert.deepEqual(finished.sites, [siteDir]);
+	assert.equal(finished.setupInFlight, false);
+
+	const failed = await runSetup({ cloneFails: true });
+	assert.equal((await failed.main.invoke('sites:getAll')).setupInFlight, false, 'a clone that failed is not in flight');
+});
+
 test('deleting a site is refused while its clone is running, and the directory survives', async () => {
 	const { root, inside } = await runSetup({
 		duringClone: async ({ dir, main: m }) => ({
@@ -8376,6 +8390,7 @@ const WIRED = new Set([
 	'editor:open',
 	'dir:show',
 	'wordpress:setup',
+	'sites:getAll',
 	'wp-debug:clear',
 	'wp-debug:reveal',
 	'provenance:set-handle',
@@ -8398,7 +8413,6 @@ const NO_DELEGATION = new Map([
 	['sites:mark-update-complete', 'electron-store write'],
 	['trac:cached-attachments', 'electron-store read'],
 	['sites:get', 'electron-store read'],
-	['sites:getAll', 'electron-store read'],
 	['sites:set-skip-init', 'electron-store write'],
 	['sites:mark-initialized', 'electron-store write'],
 	['sites:set-label', 'electron-store write'],
