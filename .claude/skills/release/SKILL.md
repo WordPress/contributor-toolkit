@@ -19,13 +19,13 @@ What this skill adds on top:
 
 **Wait for the person's yes before each of these:**
 
-1. Cutting the line branch `release/X.Y` from trunk, when it does not exist yet, and creating the release branch from it, after confirming both names. For a patch to a version that has no line branch, confirm which tag the line branch is cut from.
+1. Cutting the line branch `release/X.Y` from trunk, when it does not exist yet, and creating the release branch from it, after confirming both names. A patch is never cut from trunk: when its line branch does not exist, because the version was released without one or the branch was deleted, confirm which tag the line branch is cut from.
 2. Pushing the branch and opening the bump pull request.
 3. Pushing to the branch again, when it has to be updated with the line branch before the merge. Never update it with trunk: that brings unreleased features into the release. Then repeat the artifact checks on the new head's build.
 4. `gh release create`, after showing the final notes and the exact command.
 5. Dispatching the docs workflow for a stable release (a beta or a patch to an older line skips it), and closing the milestone if the release has one.
 
-Before the merge, list every check in section 2 of `RELEASING.md` that has not run, such as the Windows signature check, so that merging without one is the person's decision rather than an omission. The merge is the person's. Wait to be told it is merged, unless the person asks this skill to merge: then merge with the command in section 3 of `RELEASING.md`, guarded by the head commit the artifacts were checked on. However it was merged, run the checks that follow the merge in section 3 before anything else. If the check after the merge prints anything, stop and report it; do not tag until the artifacts have been checked again as that section says.
+Before the merge, list every check in section 2 of `RELEASING.md` that has not run, such as the Windows signature check, so that merging without one is the person's decision rather than an omission. Also confirm that `gh pr checks <number>` lists no failing or pending check, and report any that it does: GitHub may not require them on a line branch. Do not merge while one is failing or pending. The merge is the person's. Wait to be told it is merged, unless the person asks this skill to merge: then merge with the command in section 3 of `RELEASING.md`, guarded by the head commit the artifacts were checked on. However it was merged, run the checks that follow the merge in section 3 before anything else. If the check after the merge prints anything, stop and report it; do not tag until the artifacts have been checked again as that section says.
 
 **The bump pull request is an ordinary pull request, based on the line branch, not trunk.** Fill in `.github/pull_request_template.md` and run the review AGENTS.md requires before opening it.
 
