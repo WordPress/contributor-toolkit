@@ -38,7 +38,7 @@ const { resolveRef, changesAgainst, readBlobs, readCommitInfo, treeEntryMode, bl
 const { cloneSite } = require('./git-clone.cjs');
 const { openAndScrape, fetchAttachment } = require('./trac-view');
 const { openExternalUrl, ALLOWED_URL_SCHEMES } = require('./external-url');
-const { pinToOwnPage } = require('./window-navigation');
+const { pinToOwnPage, startsNewPage } = require('./window-navigation');
 const { deleteRegisteredSite, revealRegisteredSite, clearRegisteredSiteLog, REVEAL_REASONS } = require('./site-registry');
 const { removeTree } = require('./remove-tree');
 const { removePersistentPlaygroundSite } = require('./playground-storage.cjs');
@@ -614,11 +614,17 @@ function createWindow() {
 	// A reload is a new page with no subscription, exactly like a new window, so
 	// a ticket waiting when one starts keeps waiting for the page that follows
 	// rather than being flushed into one that is still loading.
-	mainWindow.webContents.on('did-start-loading', () => deepLinkQueue.reset());
 	// The same for what a tool asked the window to do (#764): the page that
 	// was asked is gone, and the one that follows has not subscribed. A
 	// window that is closed is a page that is gone too.
-	mainWindow.webContents.on('did-start-loading', () => windowRequests.reset());
+	// Only a new page counts. `did-start-loading` is also sent when a frame
+	// inside the page loads, which opening an HTML mail does: the page is
+	// still there and still subscribed, and nothing would mark it ready again.
+	mainWindow.webContents.on('did-start-navigation', (details) => {
+		if (!startsNewPage(details)) return;
+		deepLinkQueue.reset();
+		windowRequests.reset();
+	});
 	mainWindow.on('closed', () => windowRequests.reset());
 
 	// This is the window with the preload bridge, so it stays on the app's own
