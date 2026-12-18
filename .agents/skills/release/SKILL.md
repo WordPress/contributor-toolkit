@@ -15,7 +15,7 @@ The skill takes the version as its argument (`2.0.0`, `2.1.0-beta.1`). If none i
 
 What this skill adds on top:
 
-**Check the starting state first.** Run the two checks that open section 1, item 1 of `RELEASING.md`, not the branch commands after them, and stop and report if any fails. If a milestone named for the full version exists, report any issues and pull requests still open in it, without stopping.
+**Check the starting state first.** Run the two checks that open section 1, item 1 of `RELEASING.md`, not the branch commands after them, and stop and report if any fails. If a milestone named for the full version exists, report any issues and pull requests still open in it, without stopping. For a beta, do the same for the milestone of the stable version it leads to (`2.2.0` for `2.2.0-beta.1`), and point out any that says it has to be done before the beta or before the line branch is cut. Milestones are named with or without a leading `v`, so look for both.
 
 **Wait for the person's yes before each of these:**
 
