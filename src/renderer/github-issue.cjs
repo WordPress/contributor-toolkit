@@ -15,7 +15,7 @@
  */
 
 const { __, _n, sprintf } = require('@wordpress/i18n');
-const { listOf } = require('./applied-layer.cjs');
+const { listOf } = require('./list-of.cjs');
 
 const GITHUB_HOST = 'github.com';
 

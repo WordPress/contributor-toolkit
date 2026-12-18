@@ -15,12 +15,14 @@
 //
 // DOM-free like apply-conflict.cjs and update-plan.cjs, for the same reason:
 // the renderer bundle imports it, `node --test` requires it directly, and
-// neither needs a DOM. Its one import is `@wordpress/i18n`; update-plan.cjs
-// takes one from a sibling, which is allowed for the same reason — a decision
-// with a single definition belongs beside it, not copied.
+// neither needs a DOM. Its imports are `@wordpress/i18n` and the list sentence
+// in list-of.cjs; update-plan.cjs takes one from a sibling too, which is
+// allowed for the same reason — a decision with a single definition belongs
+// beside it, not copied.
 'use strict';
 
 const { __, _n, sprintf } = require('@wordpress/i18n');
+const { listOf } = require('./list-of.cjs');
 
 // Saving a copy and then discarding is a recommendable way forward on this
 // project, not a defeat: a ticket's changes are one afternoon's work on a
@@ -35,18 +37,6 @@ function disposableExit() {
 // discarded; keeping that explicit prevents the banner implying otherwise.
 function slotHeld() {
 	return __('It still counts as this ticket\'s one applied patch, so another cannot be applied until this ticket is reverted or discarded.');
-}
-
-/**
- * `a`, `a and b`, `a, b and c` — a list a person reads rather than a join.
- *
- * @param {string[]} items
- * @return {string}
- */
-function listOf(items) {
-	if (items.length <= 1) return items[0] || '';
-	// translators: 1: file paths, separated by commas. 2: the last file path in the list.
-	return sprintf(__('%1$s and %2$s'), items.slice(0, -1).join(', '), items[items.length - 1]);
 }
 
 /**
@@ -176,4 +166,4 @@ function layerExitFailure({ patchSaveError = '', discardError = '' } = {}) {
 	return { message: '' };
 }
 
-module.exports = { attributeConflicts, describeAppliedLayer, layerExitFailure, listOf, disposableExit, slotHeld };
+module.exports = { attributeConflicts, describeAppliedLayer, layerExitFailure, disposableExit, slotHeld };
