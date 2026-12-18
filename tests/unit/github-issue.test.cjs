@@ -135,6 +135,20 @@ test('issueToCheck asks about what a GitHub-issue site would link, and nothing e
 	assert.strictEqual(issueToCheck(workItemProvider('trac'), '71234'), null);
 });
 
+// Linking a number that already has a branch goes back to the work on it, as
+// the branch list's switch does without asking.
+test('issueToCheck does not ask about a number that already has a branch on the site (#747)', () => {
+	const gutenberg = workItemProvider('github-issue', GB);
+	const branches = [{ ref: 'issue/4496', ticketId: 4496 }, { ref: 'issue/70001', ticketId: 70001 }];
+	assert.strictEqual(issueToCheck(gutenberg, '4496', branches), null);
+	assert.strictEqual(issueToCheck(gutenberg, 'https://github.com/WordPress/gutenberg/issues/70001', branches), null);
+	// Any other number is still asked about, and so is every number when the
+	// branch list has not been read yet.
+	assert.strictEqual(issueToCheck(gutenberg, '71234', branches), 71234);
+	assert.strictEqual(issueToCheck(gutenberg, '4496', []), 4496);
+	assert.strictEqual(issueToCheck(gutenberg, '4496'), 4496);
+});
+
 test('pullRequestRefusal refuses only on a clear pull-request answer, and says where a pull request goes', () => {
 	const told = { message: '#71234 is a pull request, not an issue, and its description does not say which issue here it fixes. To test it, use Check out a pull request.', issues: [] };
 	assert.deepStrictEqual(pullRequestRefusal(71234, { ok: true, pullRequest: true }), told);
