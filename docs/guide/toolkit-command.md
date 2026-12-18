@@ -36,7 +36,9 @@ Mail is behind the switch because of what it carries: a password reset mail hold
 
 A tool can never delete a site, discard your changes, attach a patch to Trac or open a pull request. Those stay with you, in the window.
 
-Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so.
+Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so. While a question is open in the window, a tool is turned away from that site with `busy` until you have answered it.
+
+Checking out a pull request is the one change a tool cannot make by itself. A pull request is somebody else's code, and checking one out runs its install and its build. So the app opens the pull request's preview in the window, with the files it changes, and the command waits until you press its button or close it.
 
 ## The commands
 
@@ -61,8 +63,8 @@ Each command waits until what it asked for has ended. For a new site, an update 
 | `toolkit create <name> [--project core\|gutenberg] [--folder <path>]` | Creates a site and waits until it is installed and built. Without `--folder` it goes in the folder for new sites from the settings. |
 | `toolkit ticket link <ticket> [site] [--carry]` | Links a Trac ticket or a GitHub issue, by number or address, and switches to its branch. `--carry` brings edits made on trunk into a new ticket. |
 | `toolkit ticket unlink [site]` | Unlinks the ticket and goes back to trunk. The ticket's work stays on its branch. |
-| `toolkit patch apply [site]` | Applies the latest patch on the linked ticket: its newest attachment, or its newest pull request, whichever the app marks **Latest**. |
-| `toolkit pr checkout <number> [site]` | Checks out a pull request. |
+| `toolkit patch apply [site]` | Applies the latest patch on the linked ticket: its newest attachment, or its newest pull request, whichever the app marks **Latest**. A pull request is confirmed in the window first, as `pr checkout` is. |
+| `toolkit pr checkout <number> [site]` | Opens the pull request's preview in the window and waits for you to confirm it there, then checks it out. |
 | `toolkit pr leave [site]` | Leaves the pull request and goes back to where the site was. |
 | `toolkit update [site]` | Updates to the latest trunk, then installs and builds as needed. |
 | `toolkit install [site]` | Runs `npm install`. |
@@ -93,7 +95,8 @@ The `code` says why, so a tool can decide what to do next:
 | --- | --- |
 | `tools-not-allowed` | The switch in **Settings → Tools** is off. It is yours to turn on. |
 | `unknown-site`, `ambiguous-site` | No site, or more than one, matches what was named. `toolkit sites` lists them. |
-| `busy` | The site is in the middle of something: a build, an update, a switch. Try again when it has finished. |
+| `busy` | The site is in the middle of something: a build, an update, a switch, or a question the window is asking you. Try again when it has finished or been answered. |
+| `declined` | The pull request's preview was closed in the window without checking it out. |
 | `site-not-open`, `window-not-ready`, `window-closed` | The app's window was not there to do it: it was closed, reloaded, or the site is still being created or deleted. Try again. |
 | `not-built` | The site's setup has not finished, so there is nothing to serve. Run `toolkit install`, then `toolkit run build`. |
 | `unsupported-script` | The script is not one the terminal allows for this site, or is a watch. |
@@ -103,7 +106,7 @@ The `code` says why, so a tool can decide what to do next:
 | `dirty-trunk`, `dirty` | Edits in the checkout would be left behind or reset. The app is asking what to do with them in its window. |
 | `no-latest-patch` | The ticket has no patch, or two are too close in time for the app to call one the latest. Choose one in the window. |
 | `trac-failed`, `patches-failed` | Trac or GitHub could not be read. If Trac asked for a human check, answer it in the app's window. |
-| `timed-out` | The app is still working on it. Look at its window before asking again. |
+| `timed-out` | The app is still working on it, or still waiting for you to confirm a pull request. Look at its window before asking again. |
 | `script-failed`, `setup-failed`, `update-failed`, `apply-failed`, `server-failed` | The step ran and failed. The error says which, and the app's terminal has the output. |
 
 ## Who can use it

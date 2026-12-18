@@ -30,7 +30,7 @@ Commands that are turned on in the app (Settings, Tools):
   ticket link <ticket> [site] Link a Trac ticket or a GitHub issue, by number or address
   ticket unlink [site]        Unlink the ticket and go back to trunk
   patch apply [site]          Apply the latest patch or pull request on the linked ticket
-  pr checkout <number> [site] Check out a pull request
+  pr checkout <number> [site] Check out a pull request, once it is confirmed in the app's window
   pr leave [site]             Leave the pull request that is checked out
   update [site]               Update to the latest trunk, then install and build as needed
   install [site]              Run npm install

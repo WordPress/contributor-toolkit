@@ -459,20 +459,40 @@ function applyOutcome() {
 	return outcome;
 }
 
+// How a preview left for the person to answer ended: they pressed its
+// button, and the checkout that followed ended as any does, or they closed
+// it. Nothing here runs out of patience by itself: a person is given the
+// whole of the wait.
+function confirmedApplyOutcome(matches) {
+	const applied = applyOutcome();
+	return (snapshot) => {
+		const reply = applied(snapshot);
+		if (reply) return reply;
+		if (applied.hasBegun()) return null;
+		const { preview } = snapshot.apply;
+		if (preview && matches(preview)) return null;
+		return refusal('declined', 'The preview was closed in the app’s window without the pull request being checked out.');
+	};
+}
+
 async function checkoutPullRequest(ctx, params) {
 	const number = Number(params.number);
 	if (!Number.isInteger(number) || number < 1) return refusal('invalid-request', 'Name the pull request by its number.');
 	const refused = busyRefusal(ctx.latest().snapshot);
 	if (refused) return refused;
 	if ((await siteState(ctx)).pullRequest === number) return ok({ pullRequest: number, checkedOut: false });
-	const previewing = ctx.waiters.wait(previewOutcome(number, (preview) => preview.kind === 'pr' && preview.number === number));
+	const isThisOne = (preview) => preview.kind === 'pr' && preview.number === number;
+	// The preview is drawn only for the site on screen, and it is the person
+	// who answers it.
+	ctx.latest().presses.showSite();
+	const previewing = ctx.waiters.wait(previewOutcome(number, isThisOne));
 	ctx.latest().presses.previewPullRequest(number);
 	const preview = await previewing;
 	if (!preview.ok) return preview;
-	// The preview is a dialog on the page now; its own button is the press.
-	const applying = ctx.waiters.wait(applyOutcome());
-	ctx.latest().presses.applyPreview();
-	const applied = await applying;
+	// The preview is a dialog on the page now, and its button is the
+	// person's to press: a checkout runs the pull request's own install and
+	// build, which is somebody else's code. A tool waits for their answer.
+	const applied = await ctx.waiters.wait(confirmedApplyOutcome(isThisOne));
 	if (!applied.ok) return applied;
 	const state = await siteState(ctx);
 	if (state.pullRequest !== number) return refusal('apply-failed', 'The pull request was not checked out. The app’s window says why.');
@@ -744,6 +764,7 @@ module.exports = {
 	idleOutcome,
 	previewOutcome,
 	applyOutcome,
+	confirmedApplyOutcome,
 	patchListOutcome,
 	updateOutcome,
 	createControlRegistry,

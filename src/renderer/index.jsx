@@ -1552,6 +1552,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     };
     const presses = {
       toggleDevServer,
+      showSite: () => { if (!isActive) onActivate?.(); },
       runTerminalCommand,
       linkRef,
       unlinkTicket,
