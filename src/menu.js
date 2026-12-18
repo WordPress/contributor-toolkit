@@ -3,9 +3,9 @@
 // The app previously set no menu at all and inherited Electron's default one.
 // Setting a menu replaces that default wholesale, so the template below rebuilds
 // it out of Electron's built-in roles — anything dropped here is a feature the
-// user silently loses. The only real additions are Settings… and the Help
-// submenu, which is how a contributor gets at the log file without knowing
-// where their OS keeps it.
+// user silently loses. The only real additions are Settings…, About under
+// Help on Windows and Linux, and the Help submenu, which is how a contributor
+// gets at the log file without knowing where their OS keeps it.
 //
 // Kept free of Electron imports and of the log module: the caller supplies the
 // click handlers and the app's name, so this file is a plain data structure.
@@ -26,7 +26,7 @@ const { __, _x, sprintf } = require('@wordpress/i18n');
 
 const isMac = (platform = process.platform) => platform === 'darwin';
 
-function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, appName = '', platform = process.platform } = {}) {
+function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, onShowAbout, appName = '', platform = process.platform } = {}) {
 	const mac = isMac(platform);
 	const settings = {
 		id: 'settings',
@@ -35,6 +35,14 @@ function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, appNam
 		click: () => onOpenSettings?.()
 	};
 	const toggleDevTools = { role: 'toggleDevTools', label: __('Toggle Developer Tools') };
+	const about = {
+		id: 'about',
+		// translators: %s: the app's name, WordPress Contributor Toolkit.
+		label: sprintf(__('About %s'), appName),
+		// Electron's own box on Windows has no option for its title, and puts
+		// `app.name` there, so main shows one instead.
+		...(platform === 'win32' ? { click: () => onShowAbout?.() } : { role: 'about' })
+	};
 	return [
 		// On macOS the first submenu is the app menu (About/Quit/Services). On
 		// Windows and Linux those items live under File instead, so this entry
@@ -43,8 +51,7 @@ function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, appNam
 		...(mac ? [{
 			role: 'appMenu',
 			submenu: [
-				// translators: %s: the app's name, WordPress Contributor Toolkit.
-				{ role: 'about', label: sprintf(__('About %s'), appName) },
+				about,
 				{ type: 'separator' },
 				settings,
 				{ type: 'separator' },
@@ -150,7 +157,14 @@ function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, appNam
 				{ type: 'separator' },
 				// Duplicates the View entry on purpose. Someone who does not know
 				// the shortcut looks under Help, not View.
-				toggleDevTools
+				toggleDevTools,
+				// Windows and Linux have no app menu, so About goes last in Help,
+				// where those platforms keep it; without it the version is shown
+				// nowhere (#809). main sets the name and version it shows.
+				...(mac ? [] : [
+					{ type: 'separator' },
+					about
+				])
 			]
 		}
 	];

@@ -101,6 +101,8 @@ function createElectronStub({ ready = false } = {}) {
 		showSaveDialog: [],
 		showOpenDialog: [],
 		applicationMenu: [],
+		aboutPanelOptions: [],
+		showMessageBox: [],
 		quit: [],
 		relaunch: []
 	};
@@ -181,6 +183,9 @@ function createElectronStub({ ready = false } = {}) {
 			getPath: () => os.tmpdir(),
 			getAppPath: () => path.join(SRC_DIR, '..'),
 			getName: () => 'wordpress-contributor-toolkit',
+			// What Electron reports here: package.json's `name`, since the product
+			// name is only under `build`.
+			name: require('../../package.json').name,
 			setName() {},
 			getVersion: () => '0.0.0-test',
 			getLocale: () => 'en-GB',
@@ -198,6 +203,8 @@ function createElectronStub({ ready = false } = {}) {
 			// Module scope too, for the one load below that is a hidden e2e run.
 			setPath() {},
 			setActivationPolicy() {},
+			// The ready path sets what the About item shows (#809).
+			setAboutPanelOptions: (options) => { calls.aboutPanelOptions.push(options); },
 			// True, not false: `showWindowForDeepLink` refuses to open a window
 			// before the app is ready, and with this false the whole main-process
 			// half of the deep-link flow returned on its first line in every test
@@ -237,6 +244,10 @@ function createElectronStub({ ready = false } = {}) {
 			async showOpenDialog(options) {
 				calls.showOpenDialog.push(options);
 				return dialogResults.showOpenDialog;
+			},
+			async showMessageBox(options) {
+				calls.showMessageBox.push(options);
+				return { response: 0 };
 			}
 		},
 		shell: {
@@ -2843,6 +2854,31 @@ async function menuBuilt(main) {
 	assert.ok(item, 'the menu has a Settings… item');
 	return item;
 }
+
+// Linux's About shows nothing it is not given, and Windows and Linux reach it
+// only from Help (#809), so the name and version are set before the menu.
+test('the ready path gives the About panel the app\'s name and version (#809)', async () => {
+	const main = loadMain({ ready: true, stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './i18n.cjs': { resolveCatalog: async () => null } } });
+	await menuBuilt(main);
+	const { productName } = require('../../package.json').build;
+	assert.deepEqual(main.calls.aboutPanelOptions, [{ applicationName: productName, applicationVersion: '0.0.0-test' }]);
+	const about = main.calls.applicationMenu[0].template.flatMap((menu) => menu.submenu || []).find((item) => item.id === 'about');
+	assert.equal(about.label, `About ${productName}`);
+});
+
+// Electron's own box on Windows is titled with `app.name`, the package's name.
+test('About on Windows opens a box titled with the app\'s name, with the version in it (#809)', async () => {
+	const { buildMenuTemplate } = require('../../src/menu.js');
+	const main = loadMain({ ready: true, stubs: {
+		...silentLogging(), ...fakeSettingsStore().stubs,
+		'./i18n.cjs': { resolveCatalog: async () => null },
+		'./menu': { buildMenuTemplate: (options) => buildMenuTemplate({ ...options, platform: 'win32' }) }
+	} });
+	await menuBuilt(main);
+	main.calls.applicationMenu[0].template.find((menu) => menu.role === 'help').submenu.find((item) => item.id === 'about').click();
+	const { productName } = require('../../package.json').build;
+	assert.deepEqual(main.calls.showMessageBox, [{ type: 'info', title: productName, message: productName, detail: '0.0.0-test' }]);
+});
 
 test('the menu\'s Settings… opens the dialog in the main window, listed first or not (#559)', async () => {
 	const main = loadMain({ ready: true, stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './i18n.cjs': { resolveCatalog: async () => null } } });
