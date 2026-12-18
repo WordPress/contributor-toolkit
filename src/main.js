@@ -38,7 +38,7 @@ const { resolveRef, changesAgainst, readBlobs, readCommitInfo, treeEntryMode, bl
 const { cloneSite } = require('./git-clone.cjs');
 const { openAndScrape, fetchAttachment } = require('./trac-view');
 const { openExternalUrl, ALLOWED_URL_SCHEMES } = require('./external-url');
-const { pinToOwnPage } = require('./window-navigation');
+const { pinToOwnPage, startsNewPage } = require('./window-navigation');
 const { deleteRegisteredSite, revealRegisteredSite, clearRegisteredSiteLog, REVEAL_REASONS } = require('./site-registry');
 const { removeTree } = require('./remove-tree');
 const { removePersistentPlaygroundSite } = require('./playground-storage.cjs');
@@ -614,11 +614,17 @@ function createWindow() {
 	// A reload is a new page with no subscription, exactly like a new window, so
 	// a ticket waiting when one starts keeps waiting for the page that follows
 	// rather than being flushed into one that is still loading.
-	mainWindow.webContents.on('did-start-loading', () => deepLinkQueue.reset());
 	// The same for what a tool asked the window to do (#764): the page that
 	// was asked is gone, and the one that follows has not subscribed. A
 	// window that is closed is a page that is gone too.
-	mainWindow.webContents.on('did-start-loading', () => windowRequests.reset());
+	// Only a new page counts. `did-start-loading` is also sent when a frame
+	// inside the page loads, which opening an HTML mail does: the page is
+	// still there and still subscribed, and nothing would mark it ready again.
+	mainWindow.webContents.on('did-start-navigation', (details) => {
+		if (!startsNewPage(details)) return;
+		deepLinkQueue.reset();
+		windowRequests.reset();
+	});
 	mainWindow.on('closed', () => windowRequests.reset());
 
 	// This is the window with the preload bridge, so it stays on the app's own
@@ -3146,16 +3152,22 @@ ipcMain.handle('control:ready', () => {
 // The page's answer to one request.
 ipcMain.handle('control:reply', (_e, id, reply) => windowRequests.answer(id, reply));
 
+// The switch in the settings a tool needs on, for more than a read of what
+// the app has: refuses unless the person turned it on. `what` begins the
+// sentence a tool is told.
+async function requireToolAccess(what) {
+	const s = await getStore();
+	if (readSettings(s.get('preferences')).toolAccess) return;
+	throw new ControlRefusal('tools-not-allowed', `${what} is turned off. In the WordPress Contributor Toolkit, open Settings, choose Tools, and turn on "Let tools on this computer change my sites".`);
+}
+
 // An action that changes a site: allowed only once the person has turned it
 // on in the settings, about a site the app has, and carried out by the
 // window. With no window, as on macOS after its close, one is opened: what a
 // tool does to a site is done where the person can see it.
 function windowAction(action, about = 'site') {
 	return async (params) => {
-		const s = await getStore();
-		if (!readSettings(s.get('preferences')).toolAccess) {
-			throw new ControlRefusal('tools-not-allowed', 'Changing a site from a tool is turned off. In the WordPress Contributor Toolkit, open Settings, choose Tools, and turn on "Let tools on this computer change my sites".');
-		}
+		await requireToolAccess('Changing a site from a tool');
 		// `about: 'app'` is for what is about no site yet: making one. The
 		// folder a tool names for it is a full path or nothing, as the
 		// settings' own is.
@@ -3199,9 +3211,10 @@ async function controlSite(ref) {
 
 // What a tool outside the window may ask for (#764), by name. This map is the
 // whole of it: the channel in control-channel.cjs refuses any name that is not
-// a key here. The reads answer what the settings file in the same directory,
-// or a site's own folder, already says to anything that can open the socket,
-// plus what is checked out and what is running. An action that changes a
+// a key here. The list and the log answer what the settings file in the same
+// directory, or a site's own folder, already says to anything that can open
+// the socket, plus what is checked out and what is running. A site's mail
+// asks for the switch (`requireToolAccess`). An action that changes a
 // site is a different decision: it goes through `windowAction`, which
 // refuses unless the person turned it on in the settings, and hands the work
 // to the window, so every gate a button has (`legacySiteBlock`,
@@ -3249,8 +3262,11 @@ const controlActions = {
 		}
 	},
 	// The mail the site sent and the app caught, newest first, as the Mail
-	// panel lists it: the newest few, and how many there are in all.
+	// panel lists it: the newest few, and how many there are in all. Behind
+	// the switch, unlike the other two reads: a site's mail carries password
+	// reset links, which are a way into the site and not a fact about it.
 	'site.mail': async ({ site }) => {
+		await requireToolAccess('Reading a site’s mail from a tool');
 		const sitePath = await controlSite(site);
 		const emails = await getSiteEmails(sitePath);
 		const newestFirst = [...emails].sort((a, b) => new Date(b.sentAt || b.date || 0) - new Date(a.sentAt || a.date || 0));

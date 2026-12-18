@@ -23,14 +23,14 @@ const USAGE = `Usage: toolkit <command> [site] [options]
 Commands that read:
   sites                       List the sites in the WordPress Contributor Toolkit and what each one is doing
   log [site]                  Print the end of a site's WordPress debug.log
-  mail [site]                 Print the mail a site sent, which the app caught
 
-Commands that change a site (turned on in the app: Settings, Tools):
+Commands that are turned on in the app (Settings, Tools):
+  mail [site]                 Print the mail a site sent, which the app caught
   create <name>               Create a site, and wait until it is installed and built
   ticket link <ticket> [site] Link a Trac ticket or a GitHub issue, by number or address
   ticket unlink [site]        Unlink the ticket and go back to trunk
   patch apply [site]          Apply the latest patch or pull request on the linked ticket
-  pr checkout <number> [site] Check out a pull request
+  pr checkout <number> [site] Check out a pull request, once it is confirmed in the app's window
   pr leave [site]             Leave the pull request that is checked out
   update [site]               Update to the latest trunk, then install and build as needed
   install [site]              Run npm install

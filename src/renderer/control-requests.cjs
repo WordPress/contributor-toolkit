@@ -37,7 +37,13 @@ const START_GRACE_MS = 20000;
 /**
  * What a row is in the middle of, from the flags its page is drawn from.
  * `loading` is a status not yet read, which is waited for; `held` is what
- * nothing may start under; `busy` is work that ends by itself.
+ * nothing may start under; `busy` is work that ends by itself; `asking` is
+ * a dialog of the page's that waits for the person.
+ *
+ * The questions are the confirm dialog, the one an update opens over edits
+ * in the tree, and a patch or pull request's preview. A yes puts the confirm
+ * dialog away before what it started has ended, so that work is counted by
+ * its own flag: a discard, the save before an update, a ticket's delete.
  *
  * @param {Object}  flags
  * @param {boolean} flags.statusLoading
@@ -50,13 +56,20 @@ const START_GRACE_MS = 20000;
  * @param {boolean} flags.installing
  * @param {boolean} flags.building
  * @param {boolean} flags.ticketSaving
- * @return {{loading: boolean, held: boolean, busy: boolean}}
+ * @param {boolean} flags.discarding
+ * @param {boolean} flags.dirtySaving
+ * @param {?string} flags.deletingBranch
+ * @param {boolean} flags.confirmOpen
+ * @param {boolean} flags.dirtyModalOpen
+ * @param {boolean} flags.previewOpen
+ * @return {{loading: boolean, held: boolean, busy: boolean, asking: boolean}}
  */
-function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving }) {
+function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen, dirtyModalOpen, previewOpen }) {
 	return {
 		loading: Boolean(statusLoading),
 		held: Boolean(isPending || isDeleting || isUpdating || (setupChainState && setupChainState !== 'idle')),
-		busy: Boolean(terminalRunning || isApplying || isUpdating || installing || building || ticketSaving)
+		busy: Boolean(terminalRunning || isApplying || isUpdating || installing || building || ticketSaving || discarding || dirtySaving || deletingBranch),
+		asking: Boolean(confirmOpen || dirtyModalOpen || previewOpen)
 	};
 }
 
@@ -300,8 +313,9 @@ function scriptRefusal(script, allowed) {
 // or stay disabled; a tool is told.
 //
 // A question the page is asking is held too. What it would do when answered,
-// a discard or a delete, was decided for the site as it was when asked: a
-// switch made under it would have the answer discard another ticket's work.
+// a discard, a delete or a checkout, was decided for the site as it was when
+// asked: a switch made under it would have the answer discard another
+// ticket's work. The files an update's question lists are that ticket's.
 function busyRefusal(snapshot) {
 	const held = heldBy(snapshot);
 	if (held) return held;
@@ -407,6 +421,13 @@ async function unlinkTicket(ctx) {
 	return switchTicket(ctx, '', undefined);
 }
 
+// The two refusals main gives every write on a site it will not change now:
+// one an earlier version of the app made, and one with a merge left
+// unfinished from a terminal. A tool is told which, in main's code, since
+// neither is about the patch or the update it asked for.
+const SITE_REFUSALS = ['legacy-site', 'merge-in-progress'];
+const mainsCode = (code, otherwise) => (SITE_REFUSALS.includes(code) ? code : otherwise);
+
 // How a preview the row asked for ended: it is there, or the page says why
 // it is not. `key` is what the page shows as being fetched meanwhile.
 function previewOutcome(key, matches) {
@@ -418,7 +439,7 @@ function previewOutcome(key, matches) {
 		}
 		if (apply.preview && matches(apply.preview)) return ok(apply.preview);
 		if (!seen) return null;
-		return refusal('preview-failed', apply.error || 'The app could not read that. Its window says why.');
+		return refusal(mainsCode(apply.errorCode, 'preview-failed'), apply.error || 'The app could not read that. Its window says why.');
 	};
 }
 
@@ -431,11 +452,27 @@ function applyOutcome() {
 		if (!idle(snapshot)) return null;
 		const { apply, ticket } = snapshot;
 		if (ticket.blocked) return switchRefusal({ code: 'dirty-trunk', canCarry: false, files: ticket.blocked.files });
-		if (apply.error) return refusal('apply-failed', apply.error);
+		if (apply.error) return refusal(mainsCode(apply.errorCode, 'apply-failed'), apply.error);
 		return ok({});
 	};
 	outcome.hasBegun = idle.hasBegun;
 	return outcome;
+}
+
+// How a preview left for the person to answer ended: they pressed its
+// button, and the checkout that followed ended as any does, or they closed
+// it. Nothing here runs out of patience by itself: a person is given the
+// whole of the wait.
+function confirmedApplyOutcome(matches) {
+	const applied = applyOutcome();
+	return (snapshot) => {
+		const reply = applied(snapshot);
+		if (reply) return reply;
+		if (applied.hasBegun()) return null;
+		const { preview } = snapshot.apply;
+		if (preview && matches(preview)) return null;
+		return refusal('declined', 'The preview was closed in the app’s window without the pull request being checked out.');
+	};
 }
 
 async function checkoutPullRequest(ctx, params) {
@@ -444,14 +481,18 @@ async function checkoutPullRequest(ctx, params) {
 	const refused = busyRefusal(ctx.latest().snapshot);
 	if (refused) return refused;
 	if ((await siteState(ctx)).pullRequest === number) return ok({ pullRequest: number, checkedOut: false });
-	const previewing = ctx.waiters.wait(previewOutcome(number, (preview) => preview.kind === 'pr' && preview.number === number));
+	const isThisOne = (preview) => preview.kind === 'pr' && preview.number === number;
+	// The preview is drawn only for the site on screen, and it is the person
+	// who answers it.
+	ctx.latest().presses.showSite();
+	const previewing = ctx.waiters.wait(previewOutcome(number, isThisOne));
 	ctx.latest().presses.previewPullRequest(number);
 	const preview = await previewing;
 	if (!preview.ok) return preview;
-	// The preview is a dialog on the page now; its own button is the press.
-	const applying = ctx.waiters.wait(applyOutcome());
-	ctx.latest().presses.applyPreview();
-	const applied = await applying;
+	// The preview is a dialog on the page now, and its button is the
+	// person's to press: a checkout runs the pull request's own install and
+	// build, which is somebody else's code. A tool waits for their answer.
+	const applied = await ctx.waiters.wait(confirmedApplyOutcome(isThisOne));
 	if (!applied.ok) return applied;
 	const state = await siteState(ctx);
 	if (state.pullRequest !== number) return refusal('apply-failed', 'The pull request was not checked out. The app’s window says why.');
@@ -540,7 +581,7 @@ function updateOutcome() {
 			return null;
 		}
 		if (!seen) return null;
-		if (update.failed) return refusal('update-failed', 'The update could not get the latest trunk. Why is in the app’s terminal.');
+		if (update.failed) return refusal(mainsCode(update.failed.code, 'update-failed'), (SITE_REFUSALS.includes(update.failed.code) && update.failed.error) || 'The update could not get the latest trunk. Why is in the app’s terminal.');
 		return ok({ updated: Boolean(update.summary) });
 	};
 	// A question asked is a beginning too: it is answered by the first
@@ -723,6 +764,7 @@ module.exports = {
 	idleOutcome,
 	previewOutcome,
 	applyOutcome,
+	confirmedApplyOutcome,
 	patchListOutcome,
 	updateOutcome,
 	createControlRegistry,
