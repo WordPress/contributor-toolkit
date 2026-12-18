@@ -103,6 +103,11 @@ const { handleDeepLink, pickDeepLinkArg, createDeepLinkQueue, protocolRegistrati
 const { mainWindowSize } = require('./window-size.cjs');
 const { appendExcludeBlock } = require('./exclude-file.cjs');
 
+// The name people see. `app.name` is package.json's `name`, which also names the
+// profile and logs folders, so it stays as it is. `build.productName` is not in
+// the packaged package.json.
+const APP_NAME = 'WordPress Contributor Toolkit';
+
 const LOCAL_EXCLUDES_MARKER = '# WordPress Contributor Toolkit local excludes';
 const LOCAL_EXCLUDES = [
 	'/.claude/',
@@ -3043,12 +3048,12 @@ app.whenReady().then(async () => {
 	applyLocale(await localeReply(), { setLocaleData, addFilter });
 	// What the About item shows. Linux shows nothing it is not given, and
 	// Windows and Linux reach it only from Help (#809).
-	app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion() });
+	app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
 	Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({
 		onOpenLog: () => shell.openPath(getLogFilePath()),
 		onShowLogsFolder: () => shell.showItemInFolder(getLogFilePath()),
 		onOpenSettings: openSettingsFromMenu,
-		appName: app.name
+		appName: APP_NAME
 	})));
 
 	// A `wpct://` link that arrived while the locale was being read has already

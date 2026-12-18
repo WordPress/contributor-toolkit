@@ -182,7 +182,9 @@ function createElectronStub({ ready = false } = {}) {
 			getPath: () => os.tmpdir(),
 			getAppPath: () => path.join(SRC_DIR, '..'),
 			getName: () => 'wordpress-contributor-toolkit',
-			name: 'WordPress Contributor Toolkit',
+			// What Electron reports here: package.json's `name`, since the product
+			// name is only under `build`.
+			name: require('../../package.json').name,
 			setName() {},
 			getVersion: () => '0.0.0-test',
 			getLocale: () => 'en-GB',
@@ -2853,7 +2855,10 @@ async function menuBuilt(main) {
 test('the ready path gives the About panel the app\'s name and version (#809)', async () => {
 	const main = loadMain({ ready: true, stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './i18n.cjs': { resolveCatalog: async () => null } } });
 	await menuBuilt(main);
-	assert.deepEqual(main.calls.aboutPanelOptions, [{ applicationName: 'WordPress Contributor Toolkit', applicationVersion: '0.0.0-test' }]);
+	const { productName } = require('../../package.json').build;
+	assert.deepEqual(main.calls.aboutPanelOptions, [{ applicationName: productName, applicationVersion: '0.0.0-test' }]);
+	const about = main.calls.applicationMenu[0].template.flatMap((menu) => menu.submenu || []).find((item) => item.role === 'about');
+	assert.equal(about.label, `About ${productName}`);
 });
 
 test('the menu\'s Settings… opens the dialog in the main window, listed first or not (#559)', async () => {
