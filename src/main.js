@@ -3135,7 +3135,10 @@ ipcMain.handle('sites:get', async () => {
 
 ipcMain.handle('sites:getAll', async () => {
 	const s = await getStore();
-	return { sites: s.get('sites'), siteMeta: s.get('siteMeta') };
+	// A site being cloned is in no registry until the clone finishes, and the
+	// clone outlives the page that asked for it: a window reloaded or reopened
+	// meanwhile would otherwise read "no sites" as "nothing started" (#730).
+	return { sites: s.get('sites'), siteMeta: s.get('siteMeta'), setupInFlight: setupTracker.paths().length > 0 };
 });
 
 ipcMain.handle('site:status', async (_e, sitePath) => {

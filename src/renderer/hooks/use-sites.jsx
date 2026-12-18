@@ -9,20 +9,24 @@ import { useCallback, useEffect, useState } from 'react';
 // create flow makes.
 // `loaded` is whether the first read has answered: until it has, the empty
 // list is not an answer, and a window cannot tell "no sites" from "not read
-// yet". It is state of its own because `applySetup` replaces the pair whole.
+// yet". `setupInFlight` is whether a site was being cloned as of the last read,
+// which no list says until the clone ends. Both are state of their own because
+// `applySetup` replaces the pair whole.
 export function useSites() {
   const [state, setState] = useState({ sites: [], siteMeta: {} });
   const [loaded, setLoaded] = useState(false);
+  const [setupInFlight, setSetupInFlight] = useState(false);
   const setSiteMeta = useCallback((update) => setState((prev) => ({
     ...prev,
     siteMeta: typeof update === 'function' ? update(prev.siteMeta) : update
   })), []);
   const applySetup = useCallback((fn) => setState(fn), []);
   const refresh = useCallback(async () => {
-    const { sites: list, siteMeta: meta } = await window.api.getSitesWithMeta();
+    const { sites: list, siteMeta: meta, setupInFlight: inFlight } = await window.api.getSitesWithMeta();
     setState({ sites: list, siteMeta: meta || {} });
+    setSetupInFlight(Boolean(inFlight));
     setLoaded(true);
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
-  return { sites: state.sites, siteMeta: state.siteMeta, loaded, refresh, setSiteMeta, applySetup };
+  return { sites: state.sites, siteMeta: state.siteMeta, loaded, setupInFlight, refresh, setSiteMeta, applySetup };
 }

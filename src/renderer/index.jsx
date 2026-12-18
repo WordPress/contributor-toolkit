@@ -115,7 +115,7 @@ const SILENT = '';
 const FEEDBACK_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScnMxicyDxZO2OoaS5ela8FArYWjCyLfC3hxRBBRSF7XLPzKg/viewform';
 
 function App({ settingsState }) {
-  const { sites, siteMeta, loaded: sitesLoaded, refresh, setSiteMeta, applySetup } = useSites();
+  const { sites, siteMeta, loaded: sitesLoaded, setupInFlight, refresh, setSiteMeta, applySetup } = useSites();
   // The confirmation queue for the whole window. It lives here, above every
   // SiteRow, because only one row is visible at a time and a per-row toast would
   // be hidden along with its inactive row. See ConfirmationContext in hooks/use-confirmation.jsx.
@@ -383,10 +383,10 @@ function App({ settingsState }) {
   // (#730). When, and that it happens once, is launch-create-offer.cjs's.
   const offeredCreateRef = useRef(false);
   useEffect(() => {
-    const offer = launchCreateOffer({ offered: offeredCreateRef.current, sitesLoaded, settings, siteCount: sites.length });
+    const offer = launchCreateOffer({ offered: offeredCreateRef.current, sitesLoaded, settings, siteCount: sites.length, setupInFlight });
     if (offer.consume) offeredCreateRef.current = true;
     if (offer.open) setCreateModalOpen(true);
-  }, [sitesLoaded, settings, sites]);
+  }, [sitesLoaded, settings, sites, setupInFlight]);
 
   // What the create-site dialog hands over once it has every answer: the name,
   // trimmed, the parent folder and the project. The dialog closes here, and the

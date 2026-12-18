@@ -284,6 +284,27 @@ test( 'the dialog an empty launch opens starts in the folder the settings say ne
 	await expect( dialog.getByText( parent, { exact: true } ) ).toBeVisible();
 } );
 
+test( 'a window reloaded while the first site is still cloning does not offer to create another', async ( { session } ) => {
+	const { app, page } = await session.start();
+	const dialog = ui.createSiteDialog( page );
+	await expect( dialog ).toBeVisible( { timeout: 30_000 } );
+	// What main answers during a clone, without running one: that it says so
+	// while one runs is ipc-wiring.test.cjs's.
+	await app.evaluate( ( { ipcMain } ) => {
+		ipcMain.removeHandler( 'sites:getAll' );
+		ipcMain.handle( 'sites:getAll', () => ( { sites: [], siteMeta: {}, setupInFlight: true } ) );
+	} );
+	await page.reload();
+
+	// INVARIANT — the list is empty because the site is not finished, not
+	// because nothing was started, so the window does not ask for a second one
+	// (#730). Read after a question the page has answered, so a dialog the
+	// empty list had opened would be there.
+	await expect( ui.noSitesTitle( page ) ).toBeVisible( { timeout: 30_000 } );
+	await page.evaluate( () => window.api.getSitesWithMeta() );
+	await expect( dialog ).toHaveCount( 0 );
+} );
+
 test( 'the window opens at the size the shell is designed for, or the screen\'s if that is smaller, and cannot be made smaller than its page', async ( { session } ) => {
 	const { app } = await session.start();
 	const measured = await app.evaluate( ( { BrowserWindow, screen } ) => {
