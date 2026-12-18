@@ -32,11 +32,11 @@ Out of the box the command can only list your sites and read a site's log. To le
 | | Start and stop the dev server |
 | | Read a site's caught mail |
 
-Mail is behind the switch because of what it carries: a password reset mail holds a link that signs in to the site.
+Mail is behind the switch because of what it carries: a password reset mail holds a link that signs in to the site, so a tool reads it only once you have said it may. Like the switch itself, that is your consent and not a lock: the mail is kept in the app's data folder, with the settings.
 
 A tool can never delete a site, discard your changes, attach a patch to Trac or open a pull request. Those stay with you, in the window.
 
-Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so. While a question is open in the window, a tool is turned away from that site with `busy` until you have answered it.
+Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so. While a question is open in the window, a tool that asks to change that site's files or its branch is turned away with `busy` until you have answered it. The one exception is the question about edits on trunk, which `ticket link` with `--carry` for the same ticket answers.
 
 Checking out a pull request is the one change a tool cannot make by itself. A pull request is somebody else's code, and checking one out runs its install and its build. So the app opens the pull request's preview in the window, with the files it changes, and the command waits until you press its button or close it.
 
@@ -95,7 +95,7 @@ The `code` says why, so a tool can decide what to do next:
 | --- | --- |
 | `tools-not-allowed` | The switch in **Settings → Tools** is off. It is yours to turn on. |
 | `unknown-site`, `ambiguous-site` | No site, or more than one, matches what was named. `toolkit sites` lists them. |
-| `busy` | The site is in the middle of something: a build, an update, a switch, or a question the window is asking you. Try again when it has finished or been answered. |
+| `busy` | The site is in the middle of something: a build, an update, a switch, or a question the window is asking you, about this site or, for a pull request, about another. Try again when it has finished or been answered. |
 | `declined` | The pull request's preview was closed in the window without checking it out. |
 | `site-not-open`, `window-not-ready`, `window-closed` | The app's window was not there to do it: it was closed, reloaded, or the site is still being created or deleted. Try again. |
 | `not-running` | The app is closed and the command could not open it. Open the app and try again. |

@@ -85,6 +85,8 @@ function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupCh
 function createControlRegistry({ setTimer = setTimeout, clearTimer = clearTimeout, rowWaitMs = ROW_WAIT_MS } = {}) {
 	const rows = new Map();
 	const awaited = new Map();
+	// The sites whose page has a dialog up for the person: see `askingElsewhere`.
+	const asking = new Set();
 	let app = null;
 	// The page says it is listening as soon as it mounts, which is before it
 	// has read its sites and mounted a row for each: a request that opened
@@ -122,7 +124,33 @@ function createControlRegistry({ setTimer = setTimeout, clearTimer = clearTimeou
 		register(sitePath, perform) {
 			rows.set(sitePath, perform);
 			for (const waiter of [...(awaited.get(sitePath) || [])]) waiter(perform);
-			return () => { if (rows.get(sitePath) === perform) rows.delete(sitePath); };
+			return () => {
+				if (rows.get(sitePath) !== perform) return;
+				rows.delete(sitePath);
+				asking.delete(sitePath);
+			};
+		},
+		/**
+		 * A row says, after each render, whether its page is asking the
+		 * person something in a dialog.
+		 *
+		 * @param {string}  sitePath
+		 * @param {boolean} isAsking
+		 */
+		noteAsking(sitePath, isAsking) {
+			if (isAsking) asking.add(sitePath);
+			else asking.delete(sitePath);
+		},
+		/**
+		 * Whether a site other than this one has a dialog up. Bringing this
+		 * site on screen would hide that dialog and put another in its
+		 * place, and its button would be pressed for the wrong question.
+		 *
+		 * @param {string} sitePath
+		 * @return {boolean}
+		 */
+		askingElsewhere(sitePath) {
+			return [...asking].some((other) => other !== sitePath);
 		},
 		/**
 		 * Never rejects: whatever goes wrong is the reply.
@@ -316,10 +344,18 @@ function scriptRefusal(script, allowed) {
 // a discard, a delete or a checkout, was decided for the site as it was when
 // asked: a switch made under it would have the answer discard another
 // ticket's work. The files an update's question lists are that ticket's.
-function busyRefusal(snapshot) {
+//
+// The question about edits on trunk is a panel on the page and not a dialog,
+// and is held the same way, with one way through: a link to the ticket the
+// question is about, which is the answer `--carry` gives it. `answers` is
+// that ticket, for the one caller that links.
+const ASKING = 'The app is asking a question about this site in its window. Answer it there, then try again.';
+function busyRefusal(snapshot, { answers = null } = {}) {
 	const held = heldBy(snapshot);
 	if (held) return held;
-	if (snapshot.asking) return refusal('busy', 'The app is asking a question about this site in its window. Answer it there, then try again.');
+	if (snapshot.asking) return refusal('busy', ASKING);
+	const { blocked } = snapshot.ticket;
+	if (blocked && !(answers !== null && blocked.ref === answers)) return refusal('busy', ASKING);
 	if (snapshot.busy) return refusal('busy', 'The site is busy in the app: a command, an update or a switch is still running. Try again when it has finished.');
 	return null;
 }
@@ -394,7 +430,7 @@ function switchRefusal(result) {
 
 async function switchTicket(ctx, ref, options) {
 	const { snapshot, presses } = ctx.latest();
-	const refused = busyRefusal(snapshot);
+	const refused = busyRefusal(snapshot, { answers: ref === '' ? null : ref });
 	if (refused) return refused;
 	const result = await (ref === '' ? presses.unlinkTicket() : presses.linkRef(ref, options));
 	// A press the page turned away before it began answers nothing.
@@ -427,6 +463,19 @@ async function unlinkTicket(ctx) {
 // neither is about the patch or the update it asked for.
 const SITE_REFUSALS = ['legacy-site', 'merge-in-progress'];
 const mainsCode = (code, otherwise) => (SITE_REFUSALS.includes(code) ? code : otherwise);
+
+/**
+ * The code main refused an apply or a preview with, or null: it counts only
+ * while the sentence it came with is the one on screen, so nothing that
+ * clears or replaces the error has to clear the code.
+ *
+ * @param {?{code: ?string, message: string}} refused What main last refused with.
+ * @param {string}                            error   The error on screen now.
+ * @return {?string}
+ */
+function refusalCodeOnScreen(refused, error) {
+	return refused && error && refused.message === error ? refused.code || null : null;
+}
 
 // How a preview the row asked for ended: it is there, or the page says why
 // it is not. `key` is what the page shows as being fetched meanwhile.
@@ -483,7 +532,9 @@ async function checkoutPullRequest(ctx, params) {
 	if ((await siteState(ctx)).pullRequest === number) return ok({ pullRequest: number, checkedOut: false });
 	const isThisOne = (preview) => preview.kind === 'pr' && preview.number === number;
 	// The preview is drawn only for the site on screen, and it is the person
-	// who answers it.
+	// who answers it. A dialog up on another site is theirs to answer first:
+	// coming on screen would put this preview where that one was.
+	if (ctx.askingElsewhere()) return refusal('busy', 'The app is asking a question about another site in its window. Answer it there, then try again.');
 	ctx.latest().presses.showSite();
 	const previewing = ctx.waiters.wait(previewOutcome(number, isThisOne));
 	ctx.latest().presses.previewPullRequest(number);
@@ -634,7 +685,7 @@ const SETTLED = 'site.settled';
  * @param {Object}   root0
  * @param {Function} root0.latest  Answers `{ snapshot, presses }`.
  * @param {Object}   root0.waiters From `createOutcomeWaiters`.
- * @param {Object}   [root0.deps]  What an action needs that is not the row's: `pickLatest`.
+ * @param {Object}   [root0.deps]  What an action needs that is not the row's: `pickLatest`, and `askingElsewhere`, the registry's.
  * @return {Promise<?Object>} The reply, or null for an action a row does not have.
  */
 async function performSiteControl(action, params, { latest, waiters, deps = {} }) {
@@ -652,7 +703,7 @@ async function performSiteControl(action, params, { latest, waiters, deps = {} }
 		return refusal('busy', 'The app is still reading that site. Try again in a moment.');
 	}
 	const entry = SITE_ACTIONS[action];
-	if (entry.run) return entry.run({ latest, waiters }, params || {}, deps);
+	if (entry.run) return entry.run({ latest, waiters, askingElsewhere: deps.askingElsewhere || (() => false) }, params || {}, deps);
 	const { snapshot, presses } = latest();
 	const plan = entry.plan(snapshot);
 	if (plan.refuse) return plan.refuse;
@@ -762,6 +813,7 @@ module.exports = {
 	tailOfOutput,
 	scriptRefusal,
 	idleOutcome,
+	refusalCodeOnScreen,
 	previewOutcome,
 	applyOutcome,
 	confirmedApplyOutcome,

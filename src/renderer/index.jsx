@@ -1531,7 +1531,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
       canServe: skipInit || hasBuilt,
       scripts: projectBuild.allowedScripts,
       server: { running, starting: isServerStarting, url: serverUrl, failure: serverFailure },
-      ticket: { blocked: blockedByTrunkWork ? { files: blockedByTrunkWork.files } : null },
+      ticket: { blocked: blockedByTrunkWork ? { files: blockedByTrunkWork.files, ref: blockedByTrunkWork.ref } : null },
       apply: {
         fetching: fetchingPr ?? fetchingAttachment ?? null,
         preview: applyPreview ? { kind: applyPreview.kind || 'patch', number: applyPreview.number ?? null, label: applyPreview.label } : null,
@@ -1566,11 +1566,12 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
       readStatus: () => window.api.getSiteStatus(sitePath)
     };
     controlState.current = { snapshot, presses };
+    if (controlRegistry) controlRegistry.noteAsking(sitePath, snapshot.asking);
     controlWaiters.settle(snapshot);
   });
   useEffect(() => {
     if (!controlRegistry) return undefined;
-    const unregister = controlRegistry.register(sitePath, (action, params) => performSiteControl(action, params, { latest: () => controlState.current, waiters: controlWaiters, deps: { pickLatest } }));
+    const unregister = controlRegistry.register(sitePath, (action, params) => performSiteControl(action, params, { latest: () => controlState.current, waiters: controlWaiters, deps: { pickLatest, askingElsewhere: () => controlRegistry.askingElsewhere(sitePath) } }));
     return () => {
       unregister();
       controlWaiters.abandon();

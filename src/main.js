@@ -3265,6 +3265,8 @@ const controlActions = {
 	// panel lists it: the newest few, and how many there are in all. Behind
 	// the switch, unlike the other two reads: a site's mail carries password
 	// reset links, which are a way into the site and not a fact about it.
+	// The switch is the person's consent for a tool that asks, as it is for
+	// a change, and no more: the mail is in the settings file all the same.
 	'site.mail': async ({ site }) => {
 		await requireToolAccess('Reading a site’s mail from a tool');
 		const sitePath = await controlSite(site);
