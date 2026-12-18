@@ -20,16 +20,19 @@ Open **Settings**, choose **Tools**, and press **Copy command**. Paste what it c
 
 ## Letting a tool change your sites
 
-Out of the box the command can only read. To let it change a site, turn on **Let tools on this computer change my sites** in that same tab.
+Out of the box the command can only list your sites and read a site's log. To let it change a site, or read the mail a site sent, turn on **Let tools on this computer change my sites** in that same tab.
 
 | Without the switch | With the switch |
 | --- | --- |
 | List your sites | Create a site |
 | Read a site's `debug.log` | Link and unlink a ticket or issue |
-| Read a site's caught mail | Apply the latest patch, check out or leave a pull request |
+| | Apply the latest patch, check out or leave a pull request |
 | | Update to the latest trunk |
 | | Run `npm install` and the site's npm scripts |
 | | Start and stop the dev server |
+| | Read a site's caught mail |
+
+Mail is behind the switch because of what it carries: a password reset mail holds a link that signs in to the site.
 
 A tool can never delete a site, discard your changes, attach a patch to Trac or open a pull request. Those stay with you, in the window.
 
@@ -49,7 +52,7 @@ Each command waits until what it asked for has ended. For a new site, an update 
 | --- | --- |
 | `toolkit sites` | Lists your sites: path, project, linked ticket or issue, branch, checked-out pull request, and the dev server's address. |
 | `toolkit log [site] [--lines N]` | Prints the end of the site's WordPress `debug.log`, the file the [Logs panel](./logs-and-debugging) shows: the last 100 lines unless told otherwise, never more than 1000 or the last 256 KB. |
-| `toolkit mail [site]` | Prints the mail the site sent and the app caught, as the [Mail panel](./mail) lists it: the newest 50, text only. |
+| `toolkit mail [site]` | Prints the mail the site sent and the app caught, as the [Mail panel](./mail) lists it: the newest 50, text only. Needs the switch. |
 
 ### Changing a site
 

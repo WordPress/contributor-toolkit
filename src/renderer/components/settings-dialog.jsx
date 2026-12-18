@@ -608,7 +608,7 @@ function ToolsTab({ settings, onChange }) {
       </Stack>
       <SwitchControl
         label={__('Let tools on this computer change my sites')}
-        description={__('Off, the command can only read: your sites, a site’s debug log and its caught mail. On, it can also create a site, link a ticket, check out a pull request, apply a patch, update trunk, run builds and start the server. It can never delete a site, discard your changes, or submit anything.')}
+        description={__('Off, the command can only list your sites and read a site’s debug log. On, it can also read the mail a site sent, create a site, link a ticket, apply a patch, update trunk, run builds and start the server, and ask to check out a pull request, which you confirm in the window. It can never delete a site, discard your changes, or submit anything.')}
         checked={settings ? settings.toolAccess : false}
         disabled={!settings}
         onCheckedChange={(checked) => keep('toolAccess', checked)}
