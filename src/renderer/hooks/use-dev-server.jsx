@@ -224,11 +224,14 @@ export function useDevServer({ sitePath, confirm, projectBuild, hasBuilt, setHas
       // it up when it is wanted. The rule, including what a watch already up
       // or cut short means, is serveWithoutWatch's. "Built" is read afresh:
       // the state copy is as old as the last status poll, and build/ may
-      // have gone since (a watch rebuild, a clean by hand).
+      // have gone since (a watch rebuild, a clean by hand). Whether the last
+      // npm run build failed comes with the same read (#721); a status that
+      // cannot be read leaves it false, as it leaves "built" as it was.
       let builtNow = hasBuilt;
-      try { const fresh = await window.api.getSiteStatus(sitePath); builtNow = Boolean(fresh?.hasBuilt); setHasBuilt(builtNow); } catch {}
+      let buildFailedNow = false;
+      try { const fresh = await window.api.getSiteStatus(sitePath); builtNow = Boolean(fresh?.hasBuilt); buildFailedNow = Boolean(fresh?.buildFailed); setHasBuilt(builtNow); } catch {}
       if (!current()) return;
-      if (serveWithoutWatch({ hasBuilt: builtNow, watchState: watchStateRef.current, buildInterrupted: buildInterruptedRef.current }, projectBuild)) {
+      if (serveWithoutWatch({ hasBuilt: builtNow, watchState: watchStateRef.current, buildInterrupted: buildInterruptedRef.current, buildFailed: buildFailedNow }, projectBuild)) {
         // translators: %s: the folder the site is served from, build/.
         appendRuntime(`${sprintf(__('%s is complete: starting the server without the build watch. Start build watch to compile edits on save.'), 'build/')}\n`);
         startPhpServer().catch(() => {});

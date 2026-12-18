@@ -552,6 +552,44 @@ test( 'on a project whose watcher rebuilds everything, the server waits for a fi
 	await expect( ui.startBuildWatchButton( page ) ).toBeVisible();
 } );
 
+test( 'on a project whose watcher rebuilds everything, a build that failed sends the watcher first though build/ has its marker (#721)', async ( { session } ) => {
+	// A Gutenberg checkout whose last npm run build failed after it wrote the
+	// file the app takes for a build: the marker is there, and what the store
+	// kept is the outcome (#503).
+	const site = await makeSite( session );
+	Object.assign( site.settings.siteMeta[ site.dir ], { projectType: 'gutenberg', buildFailed: true } );
+	const built = path.join( site.dir, 'build', 'scripts', 'block-library', 'index.min.js' );
+	fs.mkdirSync( path.dirname( built ), { recursive: true } );
+	fs.writeFileSync( built, '' );
+	const { app, page } = await session.start( site.settings );
+	const server = await standIn( app, page, site.dir );
+
+	const starting = page.getByRole( 'button', { name: 'Cancel the development server start', exact: true } );
+	const line = ( text ) => ui.tray( page, 'Logs' ).getByText( text, { exact: true } );
+	await ui.openTray( page, 'Logs' );
+
+	// INVARIANT — the server is not started on what a failed build left: the
+	// watcher, which makes build/ again, is started and no build before it,
+	// and the server waits for it.
+	await expect( ui.startDevServerButton( page ) ).toBeVisible( { timeout: 30_000 } );
+	await ui.startDevServerButton( page ).click();
+	await expect.poll( async () => ( await server.asked() ).scripts ).toEqual( [ { name: 'dev', args: [] } ] );
+	await expect( starting ).toBeVisible();
+	await server.heard();
+	expect( ( await server.asked() ).starts ).toEqual( [] );
+	// INVARIANT — and it does not say it is serving a complete build/.
+	await ui.logTab( page, 'Server' ).click();
+	await expect( line( 'build/ is complete: starting the server without the build watch. Start build watch to compile edits on save.' ) ).toHaveCount( 0 );
+
+	// INVARIANT — once the watcher says it is ready, the server starts, once.
+	await server.scriptPrints( 1, 'Watching for changes\n' );
+	await expect.poll( async () => ( await server.asked() ).starts ).toEqual( [ site.dir ] );
+	await server.serverHasAddress();
+	await expect( ui.stopDevServerButton( page ) ).toBeVisible();
+	await server.heard();
+	expect( ( await server.asked() ).scripts ).toHaveLength( 1 );
+} );
+
 test( 'a start that rejects (rather than answering ok: false) goes back to offering to start, and a second click tries again instead of going dead', async ( { session } ) => {
 	const site = await makeSite( session );
 	const { app, page } = await session.start( site.settings );

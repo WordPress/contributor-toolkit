@@ -16,8 +16,9 @@ import { createWatchActivity } from '../watch-activity.cjs';
 // full build runs first, and that build does hold the lock, which is why the
 // terminal's lock, its kill handler and the function that moves it are
 // arguments. `runScript` and `killCurrent` are the site's script runner,
-// `markBuildInterrupted` records that a rebuild was cut short, `appendWatch`
-// and `selectLogTab` are the watch's pane in the Logs panel, `refuseInTerminal`
+// `markBuildInterrupted` records that a rebuild was cut short, `loadStatus`
+// reloads what the view knows about the site, `appendWatch` and
+// `selectLogTab` are the watch's pane in the Logs panel, `refuseInTerminal`
 // says in the terminal that a command is already running and brings the
 // terminal up (#558), `projectBuild` is the project's build plan and
 // `hasBuilt` whether the site has a build.
@@ -29,7 +30,7 @@ import { createWatchActivity } from '../watch-activity.cjs';
 // That last one is the apply's, and is here because pausing the watch is what
 // invalidates it. Every function returned keeps its identity for as long as
 // its arguments do.
-export function useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, killCurrent, markBuildInterrupted, appendWatch, selectLogTab, refuseInTerminal, terminalStateRef, terminalKillRef, markTerminalRunning }) {
+export function useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, killCurrent, markBuildInterrupted, loadStatus, appendWatch, selectLogTab, refuseInTerminal, terminalStateRef, terminalKillRef, markTerminalRunning }) {
   // The build watcher (the target's, see project-type.cjs) runs decoupled from the PHP server (issue
   // #247): its own output tab, its own lifecycle. `watchState` drives the tab
   // title; `watchExitCode` is only read when the state is 'exited'.
@@ -170,6 +171,11 @@ export function useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, kil
         if (watchActivityRef.current.isCompiling(now)) setWatchCompiling(true);
         if (readiness.feed(chunk) && watchStateRef.current === 'building') {
           markBuildInterrupted(false);
+          // Reloaded so `hasBuilt` follows the build/ the watch has just
+          // written. main.js also cleared a failed build's record on this same
+          // line (#721), but only the setup checklist shows that flag, and it
+          // is hidden by the time a watch runs; a server start reads it fresh.
+          loadStatus().catch(() => {});
           markWatchState('watching');
           settleWatchWaiters(true);
         }
@@ -194,7 +200,7 @@ export function useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, kil
         settleWatchWaiters(false);
       }
     });
-  }, [appendWatch, clearWatchActivity, markBuildInterrupted, markWatchState, projectBuild, runScript, settleWatchWaiters, sitePath]);
+  }, [appendWatch, clearWatchActivity, loadStatus, markBuildInterrupted, markWatchState, projectBuild, runScript, settleWatchWaiters, sitePath]);
 
   // Start the build watch, building first if the site has no completed build
   // (the _watch task deliberately skips that full build). `onReady` fires once

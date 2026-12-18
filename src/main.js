@@ -92,6 +92,7 @@ const { applyLocale } = require('./renderer/locale-setup.cjs');
 const { __, _n, sprintf, setLocaleData } = require('@wordpress/i18n');
 const { addFilter } = require('@wordpress/hooks');
 const { mergeInProgressError, mergeCheckFailedError } = require('./renderer/merge-in-progress.cjs');
+const { createWatchReadyDetector } = require('./renderer/dev-server-command.cjs');
 const { parseHandle } = require('./wporg-handle.cjs');
 const { SETTINGS, readSettings, acceptSetting } = require('./settings.cjs');
 const { resolveTheme, nativeThemeSource, THEME_KEYS } = require('./theme.cjs');
@@ -4268,11 +4269,27 @@ ipcMain.handle('npm:install', async (event, directoryPath) => {
 	return { installId };
 });
 
+// The line that says a run of `scriptName` has completed the site's build/, or
+// null when no line of it does. Only a watch that rebuilds build/ from scratch
+// before it watches has one (Gutenberg's npm run dev, the registry's
+// `readyPattern`); Core's grunt _watch writes nothing on start, so its start
+// says nothing about build/. Read through the store's synchronous accessor,
+// which is made at startup: a run does not wait for the store to start.
+function buildCompletePattern(directoryPath, scriptName) {
+	const s = peekStore();
+	if (!s) return null;
+	const { watch } = projectTypeForSite((s.get('siteMeta') || {})[directoryPath]).build;
+	return watch.script === scriptName && watch.readyPattern ? watch.readyPattern : null;
+}
+
 ipcMain.handle('npm:run-script', async (event, directoryPath, scriptName, scriptArgs = []) => {
 	if (!directoryPath) throw new Error('directoryPath is required');
 	if (!scriptName) throw new Error('scriptName is required');
 
 	const runId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+	// Fires once, on the line that says this run has rebuilt build/ in full.
+	// With no such line for this script it never fires.
+	const buildComplete = createWatchReadyDetector(buildCompletePattern(directoryPath, scriptName));
 
 	runNpmWithEngineRetry({
 		runnerPath: path.join(__dirname, 'script-runner.js'),
@@ -4290,6 +4307,17 @@ ipcMain.handle('npm:run-script', async (event, directoryPath, scriptName, script
 			trackDirectoryChild(directoryPath, child);
 		},
 		onLog: (type, data) => {
+			// A watch that has rebuilt build/ from scratch succeeded where the
+			// last npm run build failed, so that failure is no longer what
+			// build/ holds (#721). Left set, every server start would go
+			// through the watch's rebuild until the next npm run build that
+			// exits 0. Started before the line is sent on, so the status the
+			// renderer reads on seeing it has the flag cleared.
+			if (buildComplete.feed(data)) {
+				mergeSiteMeta(directoryPath, { buildFailed: false }).catch((e) => {
+					logError('npm', `could not record that the watch in ${directoryPath} completed the build: ${String(e && e.message ? e.message : e)}`);
+				});
+			}
 			event.sender.send('npm:run-script:log', { runId, type, data });
 		},
 		onDone: async (code) => {

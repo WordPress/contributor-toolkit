@@ -3423,6 +3423,78 @@ test('a build\'s outcome is recorded before its done event', async () => {
 	assert.equal(await ends('build', 0), false);
 });
 
+// #721: a failed build sends the server start through the watch first, and a
+// watch that then rebuilds build/ in full has to end that, or every later start
+// would pay for the rebuild until the next npm run build that exits 0. Only
+// npm run build wrote the flag, so a successful npm run dev left it set.
+test('a watch that rebuilds build/ clears a failed build\'s record once it says it is watching', async () => {
+	const cp = stubbedSpawn();
+	const settings = fakeSettingsStore({
+		sites: ['/sites/gb', '/sites/wp'],
+		siteMeta: { '/sites/gb': { projectType: 'gutenberg', buildFailed: true }, '/sites/wp': { buildFailed: true } }
+	});
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...settings.stubs, 'child_process': { spawn: cp.spawn } }
+	});
+	const failed = (site) => settings.values.siteMeta[site].buildFailed;
+	const says = async (site, script, chunks) => {
+		const event = createIpcEvent();
+		const { runId } = await main.invokeWith('npm:run-script', event, site, script);
+		const child = cp.children[cp.children.length - 1];
+		const seen = [];
+		for (const chunk of chunks) {
+			child.stdout.emit('data', chunk);
+			await new Promise((resolve) => setImmediate(resolve));
+			seen.push(failed(site));
+		}
+		assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:log').map((m) => m.payload), chunks.map((data) => ({ runId, type: 'stdout', data })));
+		return seen;
+	};
+
+	// Any other script printing the line says nothing about build/.
+	assert.deepEqual(await says('/sites/gb', 'lint', ['Watching for changes...\n']), [true]);
+	// Core's watch writes nothing on start: its output does not complete a build.
+	assert.deepEqual(await says('/sites/wp', 'grunt', ['Watching for changes...\n']), [true]);
+	assert.deepEqual(await says('/sites/wp', 'dev', ['Watching for changes...\n']), [true]);
+	// Still rebuilding is not rebuilt, and the line may arrive in two chunks.
+	assert.deepEqual(await says('/sites/gb', 'dev', ['Building packages...\n', 'Watching for ', 'changes...\n']), [true, true, false]);
+	assert.equal(failed('/sites/wp'), true);
+	// wp-build prints the line again after every change it compiles. That is
+	// not a rebuild from scratch, and must not erase a build that failed
+	// beside the watch after it was first ready.
+	const event = createIpcEvent();
+	await main.invokeWith('npm:run-script', event, '/sites/gb', 'dev');
+	const watch = cp.children[cp.children.length - 1];
+	watch.stdout.emit('data', 'Watching for changes...\n');
+	await new Promise((resolve) => setImmediate(resolve));
+	settings.values.siteMeta['/sites/gb'].buildFailed = true;
+	watch.stdout.emit('data', 'Watching for changes...\n');
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(failed('/sites/gb'), true);
+});
+
+test('a watch whose completed build cannot be recorded says so in the log, and its output still arrives', async () => {
+	const cp = stubbedSpawn();
+	const logError = spy();
+	const store = { get: () => ({ '/sites/gb': { projectType: 'gutenberg', buildFailed: true } }), set: () => { throw new Error('disk full'); } };
+	const main = loadMain({
+		stubs: {
+			'./logging': { ...silentLogging()['./logging'], logError },
+			'./settings-store': { getStore: async () => store, peekStore: () => store },
+			'child_process': { spawn: cp.spawn }
+		}
+	});
+	const event = createIpcEvent();
+	const { runId } = await main.invokeWith('npm:run-script', event, '/sites/gb', 'dev');
+	cp.children[0].stdout.emit('data', 'Watching for changes...\n');
+	await new Promise((resolve) => setImmediate(resolve));
+
+	assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:log').map((m) => m.payload), [{ runId, type: 'stdout', data: 'Watching for changes...\n' }]);
+	assert.equal(logError.calls.length, 1);
+	assert.equal(logError.calls[0][0], 'npm');
+	assert.match(logError.calls[0][1], /disk full/);
+});
+
 test('a build whose outcome cannot be recorded says so in the log, and still reports its end', async () => {
 	const cp = stubbedSpawn();
 	const logError = spy();

@@ -108,6 +108,21 @@ test('a Gutenberg build cut short sends the watch first again', () => {
 	assert.strictEqual(serveWithoutWatch({ hasBuilt: true, watchState: 'idle', buildInterrupted: true }, build), false);
 });
 
+// The same marker survives an `npm run build` that failed or was stopped after
+// it was written: in the terminal, in an apply or a trunk update, or in an
+// earlier session. None of those is a watch rebuild, so `buildInterrupted`
+// stays false; what says so is the outcome main.js keeps in the site's meta
+// and the status returns (#503). The server started at once on a half-written
+// build/ there (#721).
+test('a Gutenberg site whose last build failed sends the watch first (#721)', () => {
+	const build = getProjectType('gutenberg').build;
+
+	assert.strictEqual(serveWithoutWatch({ hasBuilt: true, watchState: 'idle', buildFailed: true }, build), false);
+	assert.strictEqual(serveWithoutWatch({ hasBuilt: true, watchState: 'paused', buildFailed: true }, build), false);
+	// A build that ended well says nothing against serving what it wrote.
+	assert.strictEqual(serveWithoutWatch({ hasBuilt: true, watchState: 'idle', buildFailed: false }, build), true);
+});
+
 // Core's watch is free (no pattern, touches nothing on start), so it keeps
 // starting with the server: src/ edits compile on save from the first click.
 test('a built Core site keeps starting the watch with the server', () => {
