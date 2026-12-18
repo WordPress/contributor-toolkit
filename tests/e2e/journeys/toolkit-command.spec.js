@@ -399,7 +399,9 @@ test( 'a tool cannot switch a site\'s ticket while the window is asking what to 
 	expect( json( 'update' ) ).toMatchObject( { status: 1, ok: false, code: 'dirty' } );
 	const question = page.getByRole( 'dialog', { name: 'Update to latest trunk?' } );
 	await expect( question ).toBeVisible();
-	await expect( question.getByText( LOGIN, { exact: true } ) ).toBeVisible();
+	// The file is listed as the platform writes its path, so only its name
+	// is looked for.
+	await expect( question.getByText( path.basename( LOGIN ), { exact: false } ) ).toBeVisible();
 
 	// INVARIANT — while that question is open, a tool cannot move the site to
 	// another ticket: the link is refused, the branch is the one the question
