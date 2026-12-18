@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: WordPress Contributor Toolkit\n"
 "Report-Msgid-Bugs-To: "
 "https://github.com/WordPress/contributor-toolkit/issues\n"
-"POT-Creation-Date: 2026-12-09T21:10:47+00:00\n"
+"POT-Creation-Date: 2026-12-18T15:15:23+00:00\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -1051,79 +1051,73 @@ msgstr ""
 msgid "Your changes to it are removed."
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:122
+#: src/renderer/applied-layer.cjs:112
 #. 1: the name of the applied patch, such as a file name. 2: how many files it changed. 3: when it was applied, as a date and time.
 msgid "%1$s is applied — %2$d file, %3$s."
 msgid_plural "%1$s is applied — %2$d files, %3$s."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/renderer/applied-layer.cjs:125
+#: src/renderer/applied-layer.cjs:115
 #. 1: the name of the applied patch, such as a file name. 2: how many files it changed.
 msgid "%1$s is applied — %2$d file."
 msgid_plural "%1$s is applied — %2$d files."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/renderer/applied-layer.cjs:128
+#: src/renderer/applied-layer.cjs:118
 #. 1: how many files the patch changed. 2: when it was applied, as a date and time.
 msgid "A patch is applied — %1$d file, %2$s."
 msgid_plural "A patch is applied — %1$d files, %2$s."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/renderer/applied-layer.cjs:131
+#: src/renderer/applied-layer.cjs:121
 #. %d: how many files the patch changed.
 msgid "A patch is applied — %d file."
 msgid_plural "A patch is applied — %d files."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/renderer/applied-layer.cjs:140
+#: src/renderer/applied-layer.cjs:130
 msgid ""
 "A patch was too large to keep a copy of for an undo, so it cannot be lifted "
 "back out on its own."
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:143
+#: src/renderer/applied-layer.cjs:133
 #. %s: the name of the applied patch, such as a file name.
 msgid ""
 "%s was too large to keep a copy of for an undo, so it cannot be lifted back "
 "out on its own."
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:174
+#: src/renderer/applied-layer.cjs:164
 #. %s: why the copy could not be saved.
 msgid "The copy could not be saved: %s"
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:31
+#: src/renderer/applied-layer.cjs:33
 msgid ""
 "Save a copy of your work first and the ticket is safe to discard back to "
 "its base — on this project that is a normal way forward, not a lost "
 "afternoon."
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:37
+#: src/renderer/applied-layer.cjs:39
 msgid ""
 "It still counts as this ticket's one applied patch, so another cannot be "
 "applied until this ticket is reverted or discarded."
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:49
-#: src/renderer/merge-in-progress.cjs:93
-#. 1: paths, separated by commas. 2: the last path.
-msgid "%1$s and %2$s"
-msgstr ""
-
-#: src/renderer/applied-layer.cjs:79
+#: src/renderer/applied-layer.cjs:69
 #. %s: one or more file paths, as a list.
 msgid ""
 "You have your own edits to %s. Save a patch of your work first if you want "
 "a copy."
 msgstr ""
 
-#: src/renderer/applied-layer.cjs:84
+#: src/renderer/applied-layer.cjs:74
 #. 1: one or more file paths, as a list. 2: the name of the patch applied to the checkout, such as a file name.
 msgid ""
 "%1$s includes changes from %2$s, which you applied. The file may also "
@@ -1134,7 +1128,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/renderer/applied-layer.cjs:87
+#: src/renderer/applied-layer.cjs:77
 #. %s: one or more file paths, as a list.
 msgid ""
 "%s includes changes from the patch you applied, which you applied. The file "
@@ -1145,7 +1139,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/renderer/applied-layer.cjs:91
+#: src/renderer/applied-layer.cjs:81
 msgid ""
 "The patch is applied on top of those changes: it succeeds if they do not "
 "overlap, and fails without touching anything if they do."
@@ -1351,7 +1345,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/renderer/apply-conflict.cjs:175
-#: src/renderer/merge-in-progress.cjs:85
+#: src/renderer/merge-in-progress.cjs:86
 #. 1: the first few paths, separated by commas. 2: how many more files there are.
 msgid "%1$s and %2$d more file"
 msgid_plural "%1$s and %2$d more files"
@@ -3845,7 +3839,12 @@ msgid ""
 "this one."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:115
+#: src/renderer/list-of.cjs:22
+#. 1: every item of a list but the last, separated by commas. 2: the last item of the list.
+msgid "%1$s and %2$s"
+msgstr ""
+
+#: src/renderer/merge-in-progress.cjs:110
 #. 1: the files in conflict. 2: what to do in a terminal to finish. 3: the Git command that abandons it.
 msgid ""
 "It has conflicts in %1$s. Finish it from a terminal (%2$s) or abandon it "
@@ -3853,7 +3852,7 @@ msgid ""
 "applying patches, discarding changes and updating trunk are refused here."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:122
+#: src/renderer/merge-in-progress.cjs:117
 #. 1: the Git command that finishes it. 2: the Git command that abandons it.
 msgid ""
 "Its conflicts are resolved but it is not finished. Finish it from a "
@@ -3862,14 +3861,14 @@ msgid ""
 "updating trunk are refused here."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:152
+#: src/renderer/merge-in-progress.cjs:147
 msgid ""
 "The app could not check whether a merge is in progress in this checkout, so "
 "nothing was changed. If a Git command is running in it from a terminal, let "
 "it finish, then try again."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:156
+#: src/renderer/merge-in-progress.cjs:151
 #. %s: Git's own error message, which is in English.
 msgid ""
 "The app could not check whether a merge is in progress in this checkout, so "
@@ -3877,43 +3876,43 @@ msgid ""
 "it finish, then try again. (%s)"
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:18
+#: src/renderer/merge-in-progress.cjs:19
 #. %s: the Git command that ends the operation, such as git commit. Leave "git add" as it is: it is a command.
 msgid "resolve the files, then git add them and run %s"
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:32
+#: src/renderer/merge-in-progress.cjs:33
 msgid "A rebase started outside the app is in progress."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:38
+#: src/renderer/merge-in-progress.cjs:39
 msgid "A cherry-pick started outside the app is in progress."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:44
+#: src/renderer/merge-in-progress.cjs:45
 msgid "A revert started outside the app is in progress."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:50
+#: src/renderer/merge-in-progress.cjs:51
 msgid "A three-way patch apply started outside the app is in progress."
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:52
+#: src/renderer/merge-in-progress.cjs:53
 #. Leave "git add" as it is: it is a command.
 msgid "resolve the files, then git add them"
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:54
+#: src/renderer/merge-in-progress.cjs:55
 #. Leave "git add" as it is: it is a command.
 msgid "git add the files"
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:58
+#: src/renderer/merge-in-progress.cjs:59
 #. Stands in a Git command, inside angle brackets, for the files to type there.
 msgid "every file the patch touched, not only the ones in conflict"
 msgstr ""
 
-#: src/renderer/merge-in-progress.cjs:62
+#: src/renderer/merge-in-progress.cjs:63
 msgid "A merge started outside the app is in progress."
 msgstr ""
 
