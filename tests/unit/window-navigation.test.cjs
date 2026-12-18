@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { pinToOwnPage } = require('../../src/window-navigation.js');
+const { pinToOwnPage, startsNewPage } = require('../../src/window-navigation.js');
 
 const APP_PAGE = 'file:///Applications/Toolkit.app/Contents/Resources/app.asar/src/renderer/index.html';
 
@@ -122,4 +122,14 @@ test('an event that carries no address is cancelled, not let through', () => {
 
 	assert.equal(wc.emit('will-navigate', undefined), true);
 	assert.deepEqual(offered, [undefined]);
+});
+
+test('a new page is the window\'s own frame going to another document, and nothing else', () => {
+	// main.js forgets who is listening when a new page starts (the deep link
+	// queue, what a tool is waiting on), and only then: the frame an HTML
+	// mail is shown in loads inside a page that is still there.
+	assert.equal(startsNewPage({ isMainFrame: true, isSameDocument: false }), true);
+	assert.equal(startsNewPage({ isMainFrame: false, isSameDocument: false }), false, 'a frame inside the page');
+	assert.equal(startsNewPage({ isMainFrame: true, isSameDocument: true }), false, 'a fragment or history change');
+	assert.equal(startsNewPage(undefined), false);
 });

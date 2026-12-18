@@ -1400,7 +1400,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // about edits in the tree, and the retry. Called here because it runs
   // through everything above, and because what follows reads whether an
   // update is under way.
-  const { updateFetchFailed, updateState, isUpdating, updateHeld, updateWaitingOnWatch, updateSteps, updateStepStates, lastUpdateSummary, setLastUpdateSummary, dirtyModalOpen, setDirtyModalOpen, dirtySaving, dirtyFiles, dirtyError, startTrunkUpdate, dirtySaveAndUpdate, dirtyDiscardAndUpdate, retryInstallAndBuild } = useTrunkUpdate({ sitePath, confirm, askFirst, installing, building, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, pauseWatcher, resumeWatcher, watchRebuildsOnStart, loadStatus, refreshDirty, applyDiscardToNote });
+  const { updateFailure, updateState, isUpdating, updateHeld, updateWaitingOnWatch, updateSteps, updateStepStates, lastUpdateSummary, setLastUpdateSummary, dirtyModalOpen, setDirtyModalOpen, dirtySaving, dirtyFiles, dirtyError, startTrunkUpdate, dirtySaveAndUpdate, dirtyDiscardAndUpdate, retryInstallAndBuild } = useTrunkUpdate({ sitePath, confirm, askFirst, installing, building, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, pauseWatcher, resumeWatcher, watchRebuildsOnStart, loadStatus, refreshDirty, applyDiscardToNote });
   // What opening the site starts (#559): the server, the watch, as the
   // settings say, and what the last quit left for this site to start again.
   // Which edge to consume and what to start is auto-start.cjs's; what is
@@ -1516,7 +1516,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // ticket offers, the preview, and the chain. Called here because it runs
   // through everything above, and because what follows reads whether an
   // apply is under way.
-  const { applyState, isApplying, applyKind, applySteps, applyStepStates, applyPreview, setApplyPreview, applyError, setApplyError, applyConflict, setApplyConflict, applyNotice, setApplyNotice, clearApplyError, prUrlInput, setPrUrlInput, fetchingPr, fetchingAttachment, ticketPatches, ticketPatchesLoading, tracAttachments, tracAttachmentsLoading, patchAttachments, loadTicketPatches, loadTracAttachments, choosePatchFile, previewPr, previewAttachment, previewPrFromInput, runPrSwitch, runApply } = useApplyPatch({ sitePath, project, workItem, showTracCards, isActive, tracTicket, appliedPatch, pullRequest, ticketBranches, setTicketError, setBlockedByTrunkWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef, confirm, loadStatus, refreshDirty, forgetChangedFiles, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, applyHandOffRef, handOffToWatch, pauseWatcher, resumeWatcher, watchRebuildsOnStart });
+  const { applyState, isApplying, applyKind, applySteps, applyStepStates, applyPreview, setApplyPreview, applyError, applyErrorCode, setApplyError, applyConflict, setApplyConflict, applyNotice, setApplyNotice, clearApplyError, prUrlInput, setPrUrlInput, fetchingPr, fetchingAttachment, ticketPatches, ticketPatchesLoading, tracAttachments, tracAttachmentsLoading, patchAttachments, loadTicketPatches, loadTracAttachments, choosePatchFile, previewPr, previewAttachment, previewPrFromInput, runPrSwitch, runApply } = useApplyPatch({ sitePath, project, workItem, showTracCards, isActive, tracTicket, appliedPatch, pullRequest, ticketBranches, setTicketError, setBlockedByTrunkWork, retryPrSwitchRef, ticketSwitchLifecycleRef, autoReadTicketRef, confirm, loadStatus, refreshDirty, forgetChangedFiles, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, applyHandOffRef, handOffToWatch, pauseWatcher, resumeWatcher, watchRebuildsOnStart });
 
   // What a tool asked for, carried out here (#764). The row offers its own
   // functions as the presses and its own state as what an answer is read
@@ -1527,16 +1527,16 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   const controlState = useRef(null);
   useEffect(() => {
     const snapshot = {
-      ...rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving }),
-      asking: Boolean(asking),
+      ...rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen: Boolean(asking), dirtyModalOpen, previewOpen: Boolean(applyPreview) }),
       canServe: skipInit || hasBuilt,
       scripts: projectBuild.allowedScripts,
       server: { running, starting: isServerStarting, url: serverUrl, failure: serverFailure },
-      ticket: { blocked: blockedByTrunkWork ? { files: blockedByTrunkWork.files } : null },
+      ticket: { blocked: blockedByTrunkWork ? { files: blockedByTrunkWork.files, ref: blockedByTrunkWork.ref } : null },
       apply: {
         fetching: fetchingPr ?? fetchingAttachment ?? null,
         preview: applyPreview ? { kind: applyPreview.kind || 'patch', number: applyPreview.number ?? null, label: applyPreview.label } : null,
-        error: applyError
+        error: applyError,
+        errorCode: applyErrorCode
       },
       patches: {
         isTrac: showTracCards,
@@ -1548,10 +1548,11 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
         attachmentsStatus: tracAttachments?.status || null,
         attachmentsLoading: tracAttachmentsLoading
       },
-      update: { state: updateState, dirtyOpen: dirtyModalOpen, failed: updateFetchFailed, summary: lastUpdateSummary }
+      update: { state: updateState, dirtyOpen: dirtyModalOpen, failed: updateFailure, summary: lastUpdateSummary }
     };
     const presses = {
       toggleDevServer,
+      showSite: () => { if (!isActive) onActivate?.(); },
       runTerminalCommand,
       linkRef,
       unlinkTicket,
@@ -1565,11 +1566,12 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
       readStatus: () => window.api.getSiteStatus(sitePath)
     };
     controlState.current = { snapshot, presses };
+    if (controlRegistry) controlRegistry.noteAsking(sitePath, snapshot.asking);
     controlWaiters.settle(snapshot);
   });
   useEffect(() => {
     if (!controlRegistry) return undefined;
-    const unregister = controlRegistry.register(sitePath, (action, params) => performSiteControl(action, params, { latest: () => controlState.current, waiters: controlWaiters, deps: { pickLatest } }));
+    const unregister = controlRegistry.register(sitePath, (action, params) => performSiteControl(action, params, { latest: () => controlState.current, waiters: controlWaiters, deps: { pickLatest, askingElsewhere: () => controlRegistry.askingElsewhere(sitePath) } }));
     return () => {
       unregister();
       controlWaiters.abandon();

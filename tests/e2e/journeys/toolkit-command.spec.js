@@ -1,6 +1,7 @@
 /**
  * The `toolkit` command (#764): a tool outside the window asking the app that
- * is open what sites it has, and what one of them logged and mailed.
+ * is open what sites it has and what one of them logged, and, once the person
+ * allows it, reading its mail and changing it.
  *
  * The unit suite proves each half: the socket and its refusals, the command's
  * arguments and output, the list main.js answers with. What it cannot see is
@@ -20,12 +21,12 @@
  * ticket-branches.spec.js for why.
  */
 
-const { spawnSync } = require( 'node:child_process' );
+const { spawn, spawnSync } = require( 'node:child_process' );
 const fs = require( 'node:fs' );
 const path = require( 'node:path' );
 const { test, expect } = require( '../helpers/app.cjs' );
 const ui = require( '../helpers/ui.cjs' );
-const { makeSite, addPullRequestToOrigin, advanceOrigin, currentBranch, read, LOGIN } = require( '../helpers/git-site.cjs' );
+const { makeSite, addPullRequestToOrigin, advanceOrigin, currentBranch, read, write, LOGIN } = require( '../helpers/git-site.cjs' );
 
 // Runs the command the app wrote, as a shell would. A `.cmd` cannot be
 // spawned directly, so on Windows it goes through cmd.exe, which is also what
@@ -46,7 +47,34 @@ function toolkitIn( cwd, session, ...args ) {
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-test( 'the toolkit command lists the open app\'s sites and reads one\'s log and mail, and says so when the app is closed', async ( { session } ) => {
+// The same command, not waited for: for one that is answered only after the
+// person has pressed something in the window, which the test has to do while
+// the command is still out.
+function toolkitWaiting( session, ...args ) {
+	const shim = shimOf( session );
+	const child = WINDOWS
+		? spawn( 'cmd.exe', [ '/d', '/s', '/c', `""${ shim }" ${ args.join( ' ' ) }"` ], { windowsVerbatimArguments: true, windowsHide: true } )
+		: spawn( shim, args );
+	let stdout = '';
+	let stderr = '';
+	let ended = false;
+	child.stdout.on( 'data', ( chunk ) => {
+		stdout += chunk;
+	} );
+	child.stderr.on( 'data', ( chunk ) => {
+		stderr += chunk;
+	} );
+	const result = new Promise( ( resolve, reject ) => {
+		child.on( 'error', reject );
+		child.on( 'close', ( status ) => {
+			ended = true;
+			resolve( { status, stdout, stderr } );
+		} );
+	} );
+	return { result, hasEnded: () => ended };
+}
+
+test( 'the toolkit command lists the open app\'s sites and reads one\'s log, keeps its mail behind the switch, and says so when the app is closed', async ( { session } ) => {
 	const site = await makeSite( session, { label: 'listed-site' } );
 	const { page } = await session.start( site.settings );
 	await expect( ui.siteHeading( page, 'listed-site' ) ).toBeVisible( { timeout: 30_000 } );
@@ -100,10 +128,11 @@ test( 'the toolkit command lists the open app\'s sites and reads one\'s log and 
 	expect( elsewhere.status ).toBe( 1 );
 	expect( JSON.parse( elsewhere.stdout ) ).toMatchObject( { ok: false, code: 'unknown-site' } );
 
-	// INVARIANT — a site that has sent nothing has no mail, and says so.
+	// INVARIANT — the mail is not one of the reads a tool has out of the box:
+	// with the switch as the app ships it, off, it is refused, by name.
 	const mail = toolkit( session, 'mail', 'listed-site', '--json' );
-	expect( mail.status ).toBe( 0 );
-	expect( JSON.parse( mail.stdout ) ).toEqual( { ok: true, site: site.dir, total: 0, emails: [] } );
+	expect( mail.status ).toBe( 1 );
+	expect( JSON.parse( mail.stdout ) ).toMatchObject( { ok: false, code: 'tools-not-allowed' } );
 
 	// INVARIANT — asking changed nothing: the site is still the one on screen.
 	await expect( ui.siteHeading( page, 'listed-site' ) ).toBeVisible();
@@ -182,6 +211,12 @@ test( 'a tool can start and stop a site\'s server only once the settings allow i
 	await expect( allow ).toBeChecked();
 	await ui.closeDialogButton( dialog ).click();
 
+	// INVARIANT — turned on, the same switch lets a tool read the site's mail:
+	// a site that has sent nothing has none, and says so.
+	const mail = toolkit( session, 'mail', 'served-site', '--json' );
+	expect( mail.status ).toBe( 0 );
+	expect( JSON.parse( mail.stdout ) ).toEqual( { ok: true, site: site.dir, total: 0, emails: [] } );
+
 	// INVARIANT — turned on, the command starts the site's server, once, and
 	// answers with its address; and the page says the server is up, as it
 	// would had the button been pressed.
@@ -207,6 +242,10 @@ test( 'a tool can start and stop a site\'s server only once the settings allow i
  * A tool doing a contributor's round on a ticket: link it, build, check out
  * the pull request on it, leave it, unlink, and update trunk.
  *
+ * The pull request is the one step the person takes part in: the command
+ * opens its preview and is answered only after the preview's own button is
+ * pressed, or it is closed.
+ *
  * Every one of these is the page's own flow, started from outside, so what
  * this asserts is the two things only a launch shows: that the page's
  * function was reached with what the tool sent, and that the command was
@@ -218,7 +257,7 @@ test( 'a tool can start and stop a site\'s server only once the settings allow i
  * leave the machine: the ticket's pull requests and attachments, and the
  * GitHub account, as in pr-checkout.spec.js.
  */
-test( 'a tool links a ticket, builds, checks out and leaves a pull request, unlinks, and updates trunk', async ( { session } ) => {
+test( 'a tool links a ticket, builds, checks out a pull request once the person confirms it, leaves it, unlinks, and updates trunk', async ( { session } ) => {
 	test.setTimeout( 240_000 );
 	const PR = 7;
 	const site = await makeSite( session, { label: 'worked-site', origin: true } );
@@ -255,9 +294,33 @@ test( 'a tool links a ticket, builds, checks out and leaves a pull request, unli
 	expect( json( 'run', 'watch' ) ).toMatchObject( { status: 1, ok: false, code: 'unsupported-script' } );
 	expect( json( 'run', 'postinstall' ) ).toMatchObject( { status: 1, ok: false, code: 'unsupported-script' } );
 
-	// INVARIANT — the pull request is checked out, its file is on disk, and
-	// the build after it has ended, by the time the command answers.
-	expect( json( 'pr', 'checkout', String( PR ) ) ).toMatchObject( { status: 0, ok: true, pullRequest: PR, checkedOut: true } );
+	const waitingJson = ( ...args ) => {
+		const command = toolkitWaiting( session, ...args, 'worked-site', '--json' );
+		return { ...command, answer: command.result.then( ( result ) => ( { status: result.status, ...JSON.parse( result.stdout ) } ) ) };
+	};
+	const preview = page.getByRole( 'dialog' ).filter( { hasText: `PR #${ PR } changes 1 file.` } );
+
+	// INVARIANT — a tool cannot check out a pull request by itself. The
+	// command opens the preview in the window and waits there: nothing is
+	// checked out, and the command has not answered, until the person has.
+	const declining = waitingJson( 'pr', 'checkout', String( PR ) );
+	await expect( preview ).toBeVisible( { timeout: 30_000 } );
+	expect( declining.hasEnded() ).toBe( false );
+	expect( currentBranch( site.dir ) ).toBe( linked.branch );
+	// INVARIANT — closed without its button pressed, the pull request is not
+	// checked out, and the tool is told the person said no.
+	await preview.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+	expect( await declining.answer ).toMatchObject( { status: 1, ok: false, code: 'declined' } );
+	expect( currentBranch( site.dir ) ).toBe( linked.branch );
+	expect( read( site.dir, LOGIN ) ).toBe( '<?php // trunk\n' );
+
+	// INVARIANT — confirmed, the pull request is checked out, its file is on
+	// disk, and the build after it has ended, by the time the command answers.
+	const checking = waitingJson( 'pr', 'checkout', String( PR ) );
+	await expect( preview ).toBeVisible( { timeout: 30_000 } );
+	expect( currentBranch( site.dir ) ).toBe( linked.branch );
+	await ui.applyAndRebuildButton( page ).click();
+	expect( await checking.answer ).toMatchObject( { status: 0, ok: true, pullRequest: PR, checkedOut: true } );
 	expect( currentBranch( site.dir ) ).toBe( `pr/${ PR }` );
 	expect( read( site.dir, LOGIN ) ).toBe( '<?php // pull request 7\n' );
 	await expect( page.getByText( `PR #${ PR } is applied.`, { exact: true } ) ).toBeVisible();
@@ -279,4 +342,99 @@ test( 'a tool links a ticket, builds, checks out and leaves a pull request, unli
 	expect( json( 'update' ) ).toMatchObject( { status: 0, ok: true, updated: true } );
 	expect( read( site.dir, LOGIN ) ).toBe( '<?php // trunk moved on\n' );
 	expect( json( 'update' ) ).toMatchObject( { status: 0, ok: true, updated: false, upToDate: true } );
+} );
+
+/**
+ * A tool is turned away from a site while the window is asking about it.
+ *
+ * The question an update asks over edits in the tree lists the files of the
+ * ticket that was checked out when it opened, and its Discard throws away
+ * whatever is in the tree when it is pressed. A tool that linked another
+ * ticket and edited there while the dialog was open had Discard take that
+ * ticket's edits. The unit suite gives the row a state that says "asking";
+ * what only a launch shows is that the real dialogs, the update's and the
+ * confirmation over it, and the panel about edits on trunk, are what set it.
+ *
+ * Git is real, as in the journey above, with the same three stubs.
+ */
+test( 'a tool cannot switch a site\'s ticket while the window is asking what to do with the edits an update would reset', async ( { session } ) => {
+	test.setTimeout( 240_000 );
+	const EDIT = '<?php // ticket 60001, edited\n';
+	const site = await makeSite( session, { label: 'asked-site', origin: true } );
+	const { app, page } = await session.start( { ...site.settings, preferences: { toolAccess: true } } );
+	await expect( ui.siteHeading( page, 'asked-site' ) ).toBeVisible( { timeout: 30_000 } );
+	await expect.poll( () => fs.existsSync( shimOf( session ) ), { timeout: 15_000 } ).toBe( true );
+	await app.evaluate( ( { ipcMain } ) => {
+		const replace = ( channel, handler ) => {
+			ipcMain.removeHandler( channel );
+			ipcMain.handle( channel, handler );
+		};
+		replace( 'git:list-ticket-patches', () => ( { ok: true, prs: { status: 'ok', items: [] } } ) );
+		replace( 'trac:list-attachments', () => ( { ok: true, status: 'ok', items: [] } ) );
+		replace( 'github:account', () => ( { ok: true, login: 'janedoe', configured: true, testMode: null } ) );
+	} );
+	const json = ( ...args ) => {
+		const result = toolkit( session, ...args, 'asked-site', '--json' );
+		return { status: result.status, ...JSON.parse( result.stdout ) };
+	};
+
+	// INVARIANT — the question about edits on trunk holds a tool as the
+	// dialogs below do: a link to another ticket would retarget the panel
+	// the person is reading, so it is refused, and nothing moves.
+	write( site.dir, LOGIN, EDIT );
+	expect( json( 'ticket', 'link', '60001' ) ).toMatchObject( { status: 1, ok: false, code: 'dirty-trunk' } );
+	expect( json( 'ticket', 'link', '60002' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( json( 'run', 'build' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( currentBranch( site.dir ) ).toBe( 'trunk' );
+	// INVARIANT — the one way through is the answer the refusal names: the
+	// same ticket, with --carry. The edit comes along, and is nowhere but in
+	// the files.
+	const first = json( 'ticket', 'link', '60001', '--carry' );
+	expect( first ).toMatchObject( { status: 0, ok: true, ticket: 60001 } );
+	expect( currentBranch( site.dir ) ).toBe( first.branch );
+	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
+
+	// INVARIANT — an update over that edit is not made: the window asks, and
+	// the tool is told it is asking.
+	expect( json( 'update' ) ).toMatchObject( { status: 1, ok: false, code: 'dirty' } );
+	const question = page.getByRole( 'dialog', { name: 'Update to latest trunk?' } );
+	await expect( question ).toBeVisible();
+	await expect( question.getByText( LOGIN, { exact: true } ) ).toBeVisible();
+
+	// INVARIANT — while that question is open, a tool cannot move the site to
+	// another ticket: the link is refused, the branch is the one the question
+	// is about, and the edit is still in the file.
+	const refused = json( 'ticket', 'link', '60002' );
+	expect( refused ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( refused.error ).toContain( 'asking a question' );
+	expect( currentBranch( site.dir ) ).toBe( first.branch );
+	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
+	// Nor start anything else there.
+	expect( json( 'run', 'build' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( json( 'update' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+
+	// INVARIANT — the same holds one step further in, with Discard chosen and
+	// the confirmation over it open: this is the moment a switch would have
+	// had the answer discard the other ticket's work.
+	await question.getByRole( 'button', { name: /^Discard them/ } ).click();
+	await question.getByRole( 'button', { name: 'Discard & update', exact: true } ).click();
+	await expect( ui.confirmDialog( page ) ).toBeVisible();
+	expect( json( 'ticket', 'link', '60002' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( currentBranch( site.dir ) ).toBe( first.branch );
+	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
+
+	// INVARIANT — with both questions answered no, nothing was discarded, and
+	// the site takes a tool's switch again. The first ticket's edit went with
+	// its branch, and is there when the site comes back to it.
+	await ui.confirmNoButton( page ).click();
+	await expect( ui.confirmDialog( page ) ).toHaveCount( 0 );
+	await question.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+	await expect( question ).toHaveCount( 0 );
+	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
+	const second = json( 'ticket', 'link', '60002' );
+	expect( second ).toMatchObject( { status: 0, ok: true, ticket: 60002 } );
+	expect( currentBranch( site.dir ) ).toBe( second.branch );
+	expect( second.branch ).not.toBe( first.branch );
+	expect( json( 'ticket', 'link', '60001' ) ).toMatchObject( { status: 0, ok: true, ticket: 60001 } );
+	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
 } );

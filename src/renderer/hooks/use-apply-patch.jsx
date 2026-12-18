@@ -9,6 +9,7 @@ import { tracReadToShow } from '../ticket-card.cjs';
 import { planApplySteps, updateStepStatuses, planWatchImpact, planTicketSwitchImpact, skipInstallMessage, APPLY_STATE_TO_STEP } from '../update-plan.cjs';
 import { applyLines, applyFinishMessage, resumedWatchHandOff } from '../watch-activity.cjs';
 import { watchOccupiesBuild } from '../watch-waiters.cjs';
+import { refusalCodeOnScreen } from '../control-requests.cjs';
 
 // Putting someone else's work on a site (#11, #458, #554): the patches and
 // pull requests a ticket offers, the preview of what one would change, and
@@ -93,6 +94,15 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
   // cleared only one would leave regions on screen describing a patch the
   // contributor has moved on from.
   const clearApplyError = () => { setApplyError(''); setApplyConflict(null); };
+  // The code main refused with, kept beside the sentence it came with, for a
+  // caller that is not the page (#764). Whether it still counts is
+  // refusalCodeOnScreen's call, against the error on screen.
+  const [applyRefusal, setApplyRefusal] = useState(null);
+  const showRefusal = (res, message) => {
+    setApplyError(message);
+    setApplyRefusal({ code: res?.code || null, message });
+  };
+  const applyErrorCode = refusalCodeOnScreen(applyRefusal, applyError);
   // Not every unhappy ending is a failure: a revert can find that the patch is
   // already gone, which resolves the situation rather than blocking it. Red
   // would read as "you broke something" when nothing is left to do.
@@ -330,7 +340,7 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
     try {
       const preview = await window.api.previewPullRequest(sitePath, pr.number);
       if (!preview || !preview.ok) {
-        setApplyError(prCheckoutRefusal({ ...preview, number: pr.number }));
+        showRefusal(preview, prCheckoutRefusal({ ...preview, number: pr.number }));
         return;
       }
       setApplyPreview({
@@ -421,6 +431,10 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
     const impact = planWatchImpact({ needsInstall: false, watcherActive, watchRebuildsOnStart, wholeTree: true });
     clearApplyError();
     setApplyNotice('');
+    // The question this checkout may raise is asked again below if it still
+    // stands; one left by an earlier switch would otherwise outlive a
+    // checkout that worked.
+    setBlockedByTrunkWork(null);
     setApplyKind(leaving ? 'leave-pr' : 'pr');
     setApplyNeedsInstall(Boolean(preview?.needsInstall));
     setApplyBuildByWatcher(impact.buildBy);
@@ -443,7 +457,7 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
           // read. The question above keeps it, for the answer that goes on
           // with this same checkout.
           setApplyPreview(null);
-          setApplyError(prCheckoutRefusal({ ...res, number }));
+          showRefusal(res, prCheckoutRefusal({ ...res, number }));
         }
         finishApply();
         return;
@@ -599,7 +613,7 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
           // it is a dialog, and what went wrong is on the card behind it.
           // What the breakdown needs of it was read before the apply began.
           setApplyPreview(null);
-          setApplyError(res?.error || __('The patch could not be applied.'));
+          showRefusal(res, res?.error || __('The patch could not be applied.'));
           // A conflict is where the panel used to stop: one file named, the
           // rest of the failures left in the terminal, and no sense of whether
           // one region of twenty missed or all of them. The breakdown is what
@@ -653,6 +667,7 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
     applyPreview,
     setApplyPreview,
     applyError,
+    applyErrorCode,
     setApplyError,
     applyConflict,
     setApplyConflict,

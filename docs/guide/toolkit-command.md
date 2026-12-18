@@ -22,20 +22,25 @@ If your tool can use [Agent Skills](https://agentskills.io), give it the app's s
 
 ## Letting a tool change your sites
 
-Out of the box the command can only read. To let it change a site, turn on **Let tools on this computer change my sites** in that same tab.
+Out of the box the command can only list your sites and read a site's log. To let it change a site, or read the mail a site sent, turn on **Let tools on this computer change my sites** in that same tab.
 
 | Without the switch | With the switch |
 | --- | --- |
 | List your sites | Create a site |
 | Read a site's `debug.log` | Link and unlink a ticket or issue |
-| Read a site's caught mail | Apply the latest patch, check out or leave a pull request |
+| | Apply the latest patch, check out or leave a pull request |
 | | Update to the latest trunk |
 | | Run `npm install` and the site's npm scripts |
 | | Start and stop the dev server |
+| | Read a site's caught mail |
+
+Mail is behind the switch because of what it carries: a password reset mail holds a link that signs in to the site, so a tool reads it only once you have said it may. Like the switch itself, that is your consent and not a lock: the mail is kept in the app's data folder, with the settings.
 
 A tool can never delete a site, discard your changes, attach a patch to Trac or open a pull request. Those stay with you, in the window.
 
-Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so.
+Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so. While a question is open in the window, a tool that asks to change that site's files or its branch is turned away with `busy` until you have answered it. The one exception is the question about edits on trunk, which `ticket link` with `--carry` for the same ticket answers.
+
+Checking out a pull request is the one change a tool cannot make by itself. A pull request is somebody else's code, and checking one out runs its install and its build. So the app opens the pull request's preview in the window, with the files it changes, and the command waits until you press its button or close it.
 
 ## The commands
 
@@ -51,7 +56,7 @@ Each command waits until what it asked for has ended. For a new site, an update 
 | --- | --- |
 | `toolkit sites` | Lists your sites: path, project, linked ticket or issue, branch, checked-out pull request, and the dev server's address. |
 | `toolkit log [site] [--lines N]` | Prints the end of the site's WordPress `debug.log`, the file the [Logs panel](./logs-and-debugging) shows: the last 100 lines unless told otherwise, never more than 1000 or the last 256 KB. |
-| `toolkit mail [site]` | Prints the mail the site sent and the app caught, as the [Mail panel](./mail) lists it: the newest 50, text only. |
+| `toolkit mail [site]` | Prints the mail the site sent and the app caught, as the [Mail panel](./mail) lists it: the newest 50, text only. Needs the switch. |
 
 ### Changing a site
 
@@ -60,8 +65,8 @@ Each command waits until what it asked for has ended. For a new site, an update 
 | `toolkit create <name> [--project core\|gutenberg] [--folder <path>]` | Creates a site and waits until it is installed and built. Without `--folder` it goes in the folder for new sites from the settings. |
 | `toolkit ticket link <ticket> [site] [--carry]` | Links a Trac ticket or a GitHub issue, by number or address, and switches to its branch. `--carry` brings edits made on trunk into a new ticket. |
 | `toolkit ticket unlink [site]` | Unlinks the ticket and goes back to trunk. The ticket's work stays on its branch. |
-| `toolkit patch apply [site]` | Applies the latest patch on the linked ticket: its newest attachment, or its newest pull request, whichever the app marks **Latest**. |
-| `toolkit pr checkout <number> [site]` | Checks out a pull request. |
+| `toolkit patch apply [site]` | Applies the latest patch on the linked ticket: its newest attachment, or its newest pull request, whichever the app marks **Latest**. A pull request is confirmed in the window first, as `pr checkout` is. |
+| `toolkit pr checkout <number> [site]` | Opens the pull request's preview in the window and waits for you to confirm it there, then checks it out. |
 | `toolkit pr leave [site]` | Leaves the pull request and goes back to where the site was. |
 | `toolkit update [site]` | Updates to the latest trunk, then installs and builds as needed. |
 | `toolkit install [site]` | Runs `npm install`. |
@@ -92,17 +97,22 @@ The `code` says why, so a tool can decide what to do next:
 | --- | --- |
 | `tools-not-allowed` | The switch in **Settings → Tools** is off. It is yours to turn on. |
 | `unknown-site`, `ambiguous-site` | No site, or more than one, matches what was named. `toolkit sites` lists them. |
-| `busy` | The site is in the middle of something: a build, an update, a switch. Try again when it has finished. |
+| `busy` | The site is in the middle of something: a build, an update, a switch, or a question the window is asking you, about this site or, for a pull request, about another. Try again when it has finished or been answered. |
+| `declined` | The pull request's preview was closed in the window without checking it out. |
 | `site-not-open`, `window-not-ready`, `window-closed` | The app's window was not there to do it: it was closed, reloaded, or the site is still being created or deleted. Try again. |
+| `not-running` | The app is closed and the command could not open it. Open the app and try again. |
+| `timeout` | The app did not answer the command in time. It may still be doing what was asked: look at its window, and do not run the command again until you have. |
+| `no-folder` | `create` was given no `--folder`, and no folder for new sites is chosen in the settings. |
 | `not-built` | The site's setup has not finished, so there is nothing to serve. Run `toolkit install`, then `toolkit run build`. |
 | `unsupported-script` | The script is not one the terminal allows for this site, or is a watch. |
 | `no-ticket`, `already-applied` | `patch apply` needs a linked ticket, and no patch applied already. |
 | `is-pull-request` | The number given to `ticket link` on a Gutenberg site is a pull request, not an issue. Use `pr checkout`. |
 | `legacy-site`, `merge-in-progress` | The checkout is in a state the app does not change: made by an old version of the app, or with a merge or rebase left unfinished from a terminal. The site's page says what to do. |
 | `dirty-trunk`, `dirty` | Edits in the checkout would be left behind or reset. The app is asking what to do with them in its window. |
+| `preview-failed` | The app could not read the pull request or the patch to preview it. The error says why. |
 | `no-latest-patch` | The ticket has no patch, or two are too close in time for the app to call one the latest. Choose one in the window. |
 | `trac-failed`, `patches-failed` | Trac or GitHub could not be read. If Trac asked for a human check, answer it in the app's window. |
-| `timed-out` | The app is still working on it. Look at its window before asking again. |
+| `timed-out` | The app is still working on it, or still waiting for you to confirm a pull request. Look at its window before asking again. |
 | `script-failed`, `setup-failed`, `update-failed`, `apply-failed`, `server-failed` | The step ran and failed. The error says which, and the app's terminal has the output. |
 
 ## Who can use it

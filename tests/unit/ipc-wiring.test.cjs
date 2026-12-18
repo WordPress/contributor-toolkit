@@ -8077,6 +8077,30 @@ test('a ticket with no window open opens one, and reaches its page only once tha
 	assert.deepEqual(main.windows[0].sent, [{ channel: 'deep-link:ticket', payload: { ticket: 62281 } }]);
 });
 
+test('a frame loading inside the page does not stop a ticket reaching it, and a new page holds one until it subscribes', async () => {
+	// The page forgets who is listening only when the window gets a new page.
+	// An HTML mail is shown in a frame, and its load used to count: every
+	// link after it was held for a subscription that never came again.
+	const main = loadMain({ stubs: silentLogging() });
+	await main.emitAppEvent('open-url', { preventDefault: spy() }, 'wpct://ticket/62281');
+	const [win] = main.windows;
+	await main.invoke('deep-link:ready');
+	const tickets = () => win.sent.filter(({ channel }) => channel === 'deep-link:ticket').map(({ payload }) => payload.ticket);
+	assert.deepEqual(tickets(), [62281]);
+
+	for (const listener of win.webContentsListeners.get('did-start-loading') || []) listener({});
+	for (const listener of win.webContentsListeners.get('did-start-navigation') || []) listener({ url: 'about:srcdoc', isMainFrame: false, isSameDocument: false });
+	await main.emitAppEvent('open-url', { preventDefault: spy() }, 'wpct://ticket/62282');
+	assert.deepEqual(tickets(), [62281, 62282], 'the page is still there, and is sent the ticket at once');
+
+	// The window's own frame going to another document is a new page.
+	win.emitNavigation('did-start-navigation', win.url);
+	await main.emitAppEvent('open-url', { preventDefault: spy() }, 'wpct://ticket/62283');
+	assert.deepEqual(tickets(), [62281, 62282], 'held for the page that follows');
+	await main.invoke('deep-link:ready');
+	assert.deepEqual(tickets(), [62281, 62282, 62283]);
+});
+
 test('the main window is sized from the primary screen\'s work area, with a minimum (#555)', async () => {
 	// The arithmetic is window-size.cjs's, with its own suite. This is that
 	// `createWindow` asks the screen and gives the window what comes back: the
@@ -9490,7 +9514,8 @@ test('site.mail answers the mail caught for the site named, newest first, withou
 			{ id: '2', sentAt: '2026-11-13T10:00:00.000Z', from: 'wordpress@example.test', to: 'admin@example.test', subject: 'Newer', text: 'second', html: '<p>second</p>' }
 		],
 		// Another site's mail is not this one's.
-		'siteMail:/sites/other': [{ id: '3', sentAt: '2026-11-13T11:00:00.000Z', subject: 'Not yours', text: 'third' }]
+		'siteMail:/sites/other': [{ id: '3', sentAt: '2026-11-13T11:00:00.000Z', subject: 'Not yours', text: 'third' }],
+		preferences: { toolAccess: true }
 	});
 	const before = structuredClone(settings.values);
 	const { actions } = await controlWiring(t, settings);
@@ -9511,12 +9536,28 @@ test('site.mail answers the newest few of a site that has sent a great many, and
 	const { MAX_MAILS } = require('../../src/control-sites.cjs');
 	const site = tempDir(t, 'ipc-wiring-control-manymail-');
 	const sent = Array.from({ length: MAX_MAILS + 25 }, (_, n) => ({ id: String(n), sentAt: new Date(Date.UTC(2026, 10, 13, 0, 0, n)).toISOString(), subject: `Mail ${n}`, text: 'x' }));
-	const { actions } = await controlWiring(t, fakeSettingsStore({ sites: [site], [`siteMail:${site}`]: sent }));
+	const { actions } = await controlWiring(t, fakeSettingsStore({ sites: [site], [`siteMail:${site}`]: sent, preferences: { toolAccess: true } }));
 
 	const answer = await actions['site.mail']({ site });
 	assert.equal(answer.total, MAX_MAILS + 25);
 	assert.equal(answer.emails.length, MAX_MAILS);
 	assert.equal(answer.emails[0].subject, `Mail ${MAX_MAILS + 24}`, 'the newest is first');
+});
+
+test('site.mail is refused until the person turns tool access on, since a mail can carry a way into the site', async (t) => {
+	const site = tempDir(t, 'ipc-wiring-control-mail-off-');
+	const settings = fakeSettingsStore({ sites: [site], [`siteMail:${site}`]: [{ id: '1', sentAt: '2026-11-13T09:00:00.000Z', subject: 'Password Reset', text: 'https://example.test/wp-login.php?action=rp&key=abc' }] });
+	const { actions } = await controlWiring(t, settings);
+
+	await assert.rejects(actions['site.mail']({ site }), (e) => e.code === 'tools-not-allowed' && /Reading a site’s mail/.test(e.message) && !/Password Reset|key=abc/.test(e.message));
+	// Refused before the site is looked up: an unknown site is told no more.
+	await assert.rejects(actions['site.mail']({ site: '/sites/other' }), (e) => e.code === 'tools-not-allowed');
+	// The other two reads need no switch.
+	assert.deepEqual((await actions['sites.list']()).sites.map((entry) => entry.path), [site]);
+	assert.equal((await actions['site.log']({ site })).exists, false);
+
+	settings.values.preferences = { toolAccess: true };
+	assert.equal((await actions['site.mail']({ site })).total, 1);
 });
 
 // A window's page, as far as main is concerned: it says it is listening, is
@@ -9530,7 +9571,7 @@ test('an action that changes a site is refused until the person turns it on, and
 	const [win] = main.windows;
 	await main.invoke('control:ready');
 
-	// Every action but the three reads.
+	// Every action but the reads; the mail has a test of its own above.
 	const changes = Object.keys(actions).filter((name) => !['sites.list', 'site.log', 'site.mail'].includes(name));
 	assert.equal(changes.length, 10);
 	for (const action of changes) {
@@ -9572,8 +9613,35 @@ test('turned on, an action is handed to the window for a site the app has, and t
 	// ended, and not left for a tool to wait on.
 	const interrupted = actions['site.server.start']({ site });
 	for (let waited = 0; waited < 50 && controlRequests(win).length === 2; waited++) await new Promise((resolve) => setImmediate(resolve));
-	win.emitNavigation('did-start-loading', win.url);
+	win.emitNavigation('did-start-navigation', win.url);
 	await assert.rejects(interrupted, (e) => e.code === 'window-closed');
+});
+
+test('a frame loading inside the page, as an HTML mail\'s does, ends no request and leaves the page listening', async (t) => {
+	const site = tempDir(t, 'ipc-wiring-control-frame-');
+	const { main, actions } = await controlWiring(t, fakeSettingsStore({ sites: [site], preferences: { toolAccess: true } }));
+	const [win] = main.windows;
+	await main.invoke('control:ready');
+	const frameLoads = () => {
+		// What Electron sends when a `srcdoc` frame loads: a load starting,
+		// and a navigation that is not the window's own frame.
+		for (const listener of win.webContentsListeners.get('did-start-loading') || []) listener({});
+		for (const listener of win.webContentsListeners.get('did-start-navigation') || []) listener({ url: 'about:srcdoc', isMainFrame: false, isSameDocument: false });
+	};
+
+	const waiting = actions['site.server.start']({ site });
+	for (let waited = 0; waited < 50 && controlRequests(win).length === 0; waited++) await new Promise((resolve) => setImmediate(resolve));
+	frameLoads();
+	// The request that was out is still answered by the page it was sent to.
+	await main.invoke('control:reply', controlRequests(win)[0].id, { ok: true, result: { url: 'http://127.0.0.1:9400', started: true } });
+	assert.deepEqual(await waiting, { site, url: 'http://127.0.0.1:9400', started: true });
+
+	// And the next one is sent at once: the page was never marked as gone.
+	const next = actions['site.server.stop']({ site });
+	for (let waited = 0; waited < 50 && controlRequests(win).length === 1; waited++) await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(controlRequests(win).length, 2, 'not left waiting for a page to say it is listening');
+	await main.invoke('control:reply', controlRequests(win)[1].id, { ok: true, result: { stopped: true } });
+	assert.deepEqual(await next, { site, stopped: true });
 });
 
 test('what an action was sent beside the site reaches the window, and what a refusal carries beside its sentence reaches the tool', async (t) => {

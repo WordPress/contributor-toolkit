@@ -74,4 +74,17 @@ function pinToOwnPage(wc, { openInBrowser }) {
 	});
 }
 
-module.exports = { pinToOwnPage };
+/**
+ * Whether a navigation that is starting puts a new page in the window: the
+ * window's own frame, going to another document. A frame inside the page
+ * loading, as the one an HTML mail is shown in does, starts a load as well
+ * and leaves the page where it was, with everything it had subscribed to.
+ *
+ * @param {Object} details What `did-start-navigation` carries.
+ * @return {boolean}
+ */
+function startsNewPage(details) {
+	return Boolean(details && details.isMainFrame && !details.isSameDocument);
+}
+
+module.exports = { pinToOwnPage, startsNewPage };
