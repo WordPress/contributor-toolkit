@@ -2680,15 +2680,18 @@ ipcMain.handle('git:leave-pr', (event, sitePath) => streamPrOperation(event, sit
         ? resumeSwitch(sitePath, returnTo, { onProgress, onChild })
         : leavePullRequest(sitePath, { returnTo, headOid: recorded.headOid, onProgress, onChild }));
     const to = result.to || returnTo;
+    // One write for leaving the pull request (#726): no ticket restores it any
+    // more, the site points at the branch it returned to, and that branch's
+    // last use moves. Stored one after another, a quit between them left the
+    // metadata half moved.
     await changeSiteMeta(sitePath, (m) => {
         const updatedBranches = { ...(m.branches || {}) };
         for (const [ref, work] of Object.entries(updatedBranches)) {
             if (work.activePr === from) updatedBranches[ref] = { ...work, activePr: null };
         }
-        return { ...m, branches: updatedBranches };
+        if (to !== TRUNK) updatedBranches[to] = { ...(updatedBranches[to] || {}), lastUsedAt: new Date().toISOString() };
+        return { ...m, branches: updatedBranches, currentBranch: to, tracTicket: ticketIdFromRef(to) };
     });
-    await mergeSiteMeta(sitePath, { currentBranch: to, tracTicket: ticketIdFromRef(to) });
-    if (to !== TRUNK) await mergeBranchMeta(sitePath, to, { lastUsedAt: new Date().toISOString() });
     return { ok: true, number, from, returnTo: to, parked: Boolean(result.parked), needsInstall };
 }));
 
@@ -3558,8 +3561,12 @@ ipcMain.handle('sites:set-ticket', async (event, sitePath, ref, options) => with
 		} finally {
 			progress.flush();
 		}
-		await mergeBranchMeta(sitePath, branchRef, { lastUsedAt: new Date().toISOString() });
-		await mergeSiteMeta(sitePath, { tracTicket: parsed.id, currentBranch: checkoutRef });
+		// One write for the branch's last use and the site's pointer to it (#726).
+		await changeSiteMeta(sitePath, (m) => {
+			const branches = { ...(m.branches || {}) };
+			branches[branchRef] = { ...(branches[branchRef] || {}), lastUsedAt: new Date().toISOString() };
+			return { ...m, branches, tracTicket: parsed.id, currentBranch: checkoutRef };
+		});
 		return { ok: true, ticket: parsed.id, branch: checkoutRef, ...impact };
 	}
 	if (current === checkoutRef) {
@@ -3693,10 +3700,15 @@ ipcMain.handle('branches:switch', async (event, sitePath, targetRef) => withRegi
 		progress.flush();
 	}
 	const ticketId = ticketIdFromRef(ticketRef);
-	if (targetRef !== TRUNK) {
-		await mergeBranchMeta(sitePath, targetRef, { lastUsedAt: new Date().toISOString() });
-	}
-	await mergeSiteMeta(sitePath, { currentBranch: targetRef, tracTicket: ticketId });
+	// One write for the branch's last use and the site's pointer to it (#726).
+	await changeSiteMeta(sitePath, (m) => {
+		const next = { ...m, currentBranch: targetRef, tracTicket: ticketId };
+		// Trunk keeps no entry, so a switch to it leaves the map untouched.
+		if (targetRef === TRUNK) return next;
+		const branches = { ...(m.branches || {}) };
+		branches[targetRef] = { ...(branches[targetRef] || {}), lastUsedAt: new Date().toISOString() };
+		return { ...next, branches };
+	});
 	return { ok: true, from: current, to: targetRef, parked: result.parked, ticket: ticketId, ...impact };
 }));
 

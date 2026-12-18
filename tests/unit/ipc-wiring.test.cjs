@@ -555,6 +555,20 @@ function fakeSettingsStore(initial = {}) {
 	return { values, stubs: { './settings-store': { getStore: async () => store, peekStore: () => store } } };
 }
 
+// Every state the store persists for one site, in order. Each `set` writes the
+// whole settings file, so each is a state a quit or a crash can leave behind
+// (#474): one change stored in two writes shows up here as a half-done state.
+async function recordStoredMeta(settings, sitePath) {
+	const stored = [];
+	const store = await settings.stubs['./settings-store'].getStore();
+	const set = store.set;
+	store.set = (key, value) => {
+		if (key === 'siteMeta') stored.push(structuredClone(value[sitePath]));
+		set(key, value);
+	};
+	return stored;
+}
+
 // --- sites:delete -> src/site-registry.js --------------------------------
 
 test('sites:delete asks site-registry whether the path may be removed', async () => {
@@ -5843,6 +5857,31 @@ test('branches:switch delegates to ticket-branches and records the new active br
 	assert.equal(settings.values.siteMeta['/sites/wp'].tracTicket, 61002);
 });
 
+// The site's ticket and the branch's last use are one change, so one write
+// (#726). Split, a quit between them leaves the site's ticket, or the branch's
+// last use that the switcher orders by, behind the switch.
+test('branches:switch stores the site\'s new ticket and the branch\'s last use in one write (issue #726)', async () => {
+	const switchToBranch = spy(async () => ({ switched: true, from: 'ticket/59234', to: 'ticket/61002', parked: true }));
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp'],
+		siteMeta: { '/sites/wp': {
+			tracTicket: 59234, currentBranch: 'ticket/59234',
+			branches: { 'ticket/59234': { baseOid: 'abc' }, 'ticket/61002': { baseOid: 'def', lastUsedAt: 'yesterday' } }
+		} }
+	});
+	const stored = await recordStoredMeta(settings, '/sites/wp');
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...settings.stubs, './ticket-branches': { switchToBranch, currentBranchName: async () => 'ticket/59234' } }
+	});
+
+	assert.equal((await main.invoke('branches:switch', '/sites/wp', 'ticket/61002')).ok, true);
+
+	const onTicket = (m) => m.tracTicket === 61002 && m.currentBranch === 'ticket/61002';
+	const used = (m) => m.branches?.['ticket/61002']?.lastUsedAt !== 'yesterday';
+	assert.deepEqual(stored.filter((m) => onTicket(m) !== used(m)), [], 'no stored state has one half of the switch without the other');
+	assert.ok(onTicket(stored.at(-1)) && used(stored.at(-1)), 'and the switch was stored');
+});
+
 // The switch never fails for its cleanup, so the log is the only trace of what
 // it deleted, what it excluded, and why either could not be done (#523).
 test('a switch logs what its cleanup removed and excluded, and why a step failed (issue #523)', async () => {
@@ -6119,6 +6158,32 @@ test('linking the ticket the failed switch was heading for is the same retry (is
 	assert.equal(resumeSwitch.calls.length, 1);
 	assert.equal(settings.values.siteMeta['/sites/wp'].switchInProgress, null);
 	assert.equal(settings.values.siteMeta['/sites/wp'].tracTicket, 61002);
+});
+
+// The retry finishes a switch, so it stores it the way a switch does: the
+// branch's last use and the site's ticket in one write (#726).
+test('sites:set-ticket\'s retry of a failed switch stores the site\'s ticket and the branch\'s last use in one write (issue #726)', async () => {
+	const resumeSwitch = spy(async () => ({ switched: true, from: 'trunk', to: 'ticket/61002', parked: false }));
+	const settings = fakeSettingsStore({
+		sites: ['/sites/wp'],
+		siteMeta: { '/sites/wp': {
+			tracTicket: null, currentBranch: 'trunk',
+			branches: { 'ticket/61002': { tracTicket: 61002, baseOid: 'abc', lastUsedAt: 'yesterday' } },
+			switchInProgress: { from: 'trunk', to: 'ticket/61002' }
+		} }
+	});
+	const stored = await recordStoredMeta(settings, '/sites/wp');
+	const main = loadMain({
+		stubs: { ...silentLogging(), ...settings.stubs, './ticket-branches': { resumeSwitch, currentBranchName: async () => 'trunk', listTicketBranches: async () => ['ticket/61002'] } }
+	});
+
+	assert.equal((await main.invoke('sites:set-ticket', '/sites/wp', '61002')).ok, true);
+	assert.equal(resumeSwitch.calls.length, 1, 'this is the retry path');
+
+	const onTicket = (m) => m.tracTicket === 61002 && m.currentBranch === 'ticket/61002';
+	const used = (m) => m.branches?.['ticket/61002']?.lastUsedAt !== 'yesterday';
+	assert.deepEqual(stored.filter((m) => onTicket(m) !== used(m)), [], 'no stored state has one half of the retry without the other');
+	assert.ok(onTicket(stored.at(-1)) && used(stored.at(-1)), 'and the retry was stored');
 });
 
 // Unlink is the other exit, and under the marker it is a forced checkout of
@@ -9054,6 +9119,29 @@ for (const present of [true, false]) {
 		assert.equal(m.tracTicket, present ? 59234 : null);
 	});
 }
+
+// Leaving the pull request is one change, so one write (#726): the ticket stops
+// restoring it, the site points at the ticket again, and the ticket's last use
+// moves. Split, a quit between them leaves any one of those behind the others.
+test('git:leave-pr stores the ticket\'s cleared pull request, the site\'s branch and the last use in one write (issue #726)', async () => {
+	const f = prWiring({ head: 'pr/7', meta: { branches: {
+		'ticket/59234': { baseOid: 'b'.repeat(40), activePr: 'pr/7', lastUsedAt: 'yesterday' },
+		'pr/7': { headOid: 'a'.repeat(40), baseOid: 'a'.repeat(40), returnTo: 'ticket/59234' }
+	} } });
+	const stored = await recordStoredMeta(f.settings, '/sites/wp');
+
+	const { done } = await runPr(f.main, 'leave');
+	assert.equal(done.ok, true);
+	assert.equal(done.returnTo, 'ticket/59234');
+
+	const left = (m) => !m.branches?.['ticket/59234']?.activePr;
+	const onTicket = (m) => m.currentBranch === 'ticket/59234';
+	const used = (m) => m.branches?.['ticket/59234']?.lastUsedAt !== 'yesterday';
+	const split = stored.filter((m) => left(m) !== onTicket(m) || onTicket(m) !== used(m));
+	assert.deepEqual(split, [], 'no stored state has part of leaving the pull request without the rest');
+	const last = stored.at(-1);
+	assert.ok(left(last) && onTicket(last) && used(last), 'and leaving it was stored');
+});
 
 test('git:leave-pr refuses when no PR is checked out', async () => {
 	const f = prWiring();
