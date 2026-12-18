@@ -13,6 +13,32 @@
 import { defineConfig } from 'vitepress';
 import llmstxt from 'vitepress-plugin-llms';
 
+// The summary at the top of llms.txt. The page list below it is generated; this is not, so
+// update it when the supported platforms or the limits change. Its headings are ### because the
+// llms.txt format keeps ## for lists of links.
+const llmsSummary = `The WordPress Contributor Toolkit is a free, open-source desktop app from the WordPress project. It sets up a WordPress Core (wordpress-develop) or Gutenberg development environment, runs it, and turns your changes into a patch or pull request. You don't need to install Git, Node.js, npm or Docker.
+
+It is made for first-time contributors, including people at Contributor Days. Experienced contributors can use it too.
+
+- Download: https://github.com/WordPress/contributor-toolkit/releases/latest
+- User guide: https://wordpress.github.io/contributor-toolkit/
+- Source code: https://github.com/WordPress/contributor-toolkit
+
+### Supported computers
+
+- macOS on Apple Silicon
+- Windows on x64
+- Linux on x86_64 (AppImage, .deb and .rpm)
+
+### What it doesn't do
+
+- There are no builds for Intel Macs or Windows on Arm.
+- It can't add a checkout you already have. Every site is a new clone.
+- It doesn't run in the browser. It uses WordPress Playground inside the desktop app.
+- It uses SQLite, not MySQL.
+- It doesn't upload patches to Trac for you. It saves the file and opens the ticket's attach page.
+- Only Core sites can apply .diff or .patch files, or use Trac attachments. Both projects can open pull requests and save a patch for a mentor.`;
+
 export default defineConfig( {
 	title: 'WordPress Contributor Toolkit',
 	description:
@@ -30,7 +56,15 @@ export default defineConfig( {
 		// tools can read the guide without scraping the HTML. Generated at
 		// build time rather than hand-written, so a page added or renamed
 		// cannot leave them behind.
-		plugins: [ llmstxt() ],
+		plugins: [
+			llmstxt( {
+				// Full URLs, so the links in llms.txt still work when it is read away from the site.
+				domain: 'https://wordpress.github.io',
+				// Off: the plugin would add hidden text for AI tools to the home page.
+				injectLLMHint: false,
+				details: llmsSummary,
+			} ),
+		],
 		server: {
 			watch: {
 				// The build writes into .vitepress/dist, which sits inside the
