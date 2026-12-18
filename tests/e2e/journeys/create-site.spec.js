@@ -131,7 +131,7 @@ test( 'the create-site dialog refuses a missing name or location, starts clean e
 	// dialog's other door, which opens it with nothing in it to press.
 	await expect( page.getByText( 'Setting up new site…', { exact: true } ) ).toBeVisible();
 	await expect( ui.createSiteButton( page ) ).toBeDisabled();
-	// Nor from the menu's Create New Site… (#661), which is refused as the
+	// Nor from the menu's New Site… (#661), which is refused as the
 	// sidebar's button is: a dialog opened now could not be closed until the
 	// setup ended. A round trip shows the request was handled.
 	await app.evaluate( ( { Menu } ) => Menu.getApplicationMenu().getMenuItemById( 'create-site' ).click() );
@@ -208,7 +208,7 @@ test( 'the create-site dialog refuses a missing name or location, starts clean e
 
 // That it is refused while a setup runs is asserted in the test above, where
 // the setup is seen to be running.
-test( 'the menu\'s Create New Site… opens the same dialog as the sidebar, and the setup asked for from it is the same one (#661)', async ( { session } ) => {
+test( 'the menu\'s New Site… opens the same dialog as the sidebar, and the setup asked for from it is the same one (#661)', async ( { session } ) => {
 	const parent = session.track( fs.mkdtempSync( path.join( os.tmpdir(), 'wpct-e2e-parent-' ) ) );
 	const site = await makeSite( session );
 	const { app, page } = await session.start( site.settings );

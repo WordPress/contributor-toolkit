@@ -377,7 +377,7 @@ function App({ settingsState }) {
     if (createSubmitting) return;
     setCreateModalOpen(true);
   }, [createSubmitting]);
-  // The menu's "Create New Site…" (#661) comes in through the same door, so it
+  // The menu's "New Site…" (#661) comes in through the same door, so it
   // is refused the same way while a setup is running.
   useEffect(() => {
     const unsub = window.api.subscribeCreateSiteOpen(chooseAndSetup);

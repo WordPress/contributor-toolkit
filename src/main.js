@@ -638,7 +638,7 @@ function createWindow() {
 	mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
-// The menu's "Settings…" (#559) and "Create New Site…" (#661): the main
+// The menu's "Settings…" (#559) and "New Site…" (#661): the main
 // window opens the dialog, and is brought forward first, as it is for a deep
 // link: the item can be pressed with the window minimised or behind the Trac
 // window. On macOS the menu is there with no window, and the item then only

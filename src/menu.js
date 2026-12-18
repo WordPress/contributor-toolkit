@@ -3,7 +3,7 @@
 // The app previously set no menu at all and inherited Electron's default one.
 // Setting a menu replaces that default wholesale, so the template below rebuilds
 // it out of Electron's built-in roles — anything dropped here is a feature the
-// user silently loses. The only real additions are Create New Site…, Settings…
+// user silently loses. The only real additions are New Site…, Settings…
 // and the Help submenu, which is how a contributor gets at the log file without
 // knowing where their OS keeps it.
 //
@@ -22,9 +22,10 @@
 // "Settings…" (#559) is where each platform keeps it: in the app menu on
 // macOS and under File elsewhere, with the shortcut each has for it.
 //
-// "Create New Site…" (#661) opens the same dialog as the sidebar's button, at
-// the top of File on every platform. It has no shortcut: Ctrl+N would be taken
-// from the site's terminal, where it moves through the shell's history.
+// "New Site…" (#661) opens the same dialog as the sidebar's button, at the top
+// of File on every platform. Only macOS gets a shortcut, Cmd+N: Ctrl+N on
+// Windows and Linux would be taken from the site's terminal, where it moves
+// through the shell's history.
 
 const { __, _x, sprintf } = require('@wordpress/i18n');
 
@@ -40,7 +41,9 @@ function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, onCrea
 	};
 	const createSite = {
 		id: 'create-site',
-		label: __('Create New Site…'),
+		// translators: Menu item under File that opens the dialog for creating a new site.
+		label: __('New Site…'),
+		...(mac ? { accelerator: 'Cmd+N' } : {}),
 		click: () => onCreateSite?.()
 	};
 	const toggleDevTools = { role: 'toggleDevTools', label: __('Toggle Developer Tools') };

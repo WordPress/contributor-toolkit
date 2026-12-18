@@ -2830,7 +2830,7 @@ test('the ready path makes a light window light, and a store that cannot be read
 	assert.ok(logged.some(([scope, message]) => scope === 'theme' && message.includes('settings.json is not JSON')), `logged: ${JSON.stringify(logged)}`);
 });
 
-// The menu's Settings… and Create New Site… reach the main window and bring it
+// The menu's Settings… and New Site… reach the main window and bring it
 // forward, and not whichever window Electron lists first: the Trac window is
 // one too.
 async function menuBuilt(main, id = 'settings') {
@@ -2905,7 +2905,7 @@ test('the menu\'s Settings… with the main window closed opens one and sends no
 	assert.deepEqual(main.windows[1].sent, [], 'a page that has not subscribed is sent nothing');
 });
 
-test('the menu\'s Create New Site… opens the dialog in the main window, listed first or not (#661)', async () => {
+test('the menu\'s New Site… opens the dialog in the main window, listed first or not (#661)', async () => {
 	const main = loadMain({ ready: true, stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './i18n.cjs': { resolveCatalog: async () => null } } });
 	const createSite = await menuBuilt(main, 'create-site');
 	const [mainWindow] = main.windows;
@@ -2925,7 +2925,7 @@ test('the menu\'s Create New Site… opens the dialog in the main window, listed
 	assert.deepEqual(brought, ['restore', 'show', 'focus']);
 });
 
-test('the menu\'s Create New Site… with the main window closed opens one and sends nothing into it (#661)', async () => {
+test('the menu\'s New Site… with the main window closed opens one and sends nothing into it (#661)', async () => {
 	const main = loadMain({ ready: true, stubs: { ...silentLogging(), ...fakeSettingsStore().stubs, './i18n.cjs': { resolveCatalog: async () => null } } });
 	const createSite = await menuBuilt(main, 'create-site');
 	const [closed] = main.windows;
