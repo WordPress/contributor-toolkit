@@ -31,7 +31,18 @@ Delete the line branch once the version is no longer patched. Its tags keep ever
    git ls-remote --tags origin refs/tags/vX.Y.Z
    ```
 
-   Then cut the line branch, `release/X.Y`, if it does not exist yet ([The line branch](#the-line-branch)), and branch `release/X.Y.Z` from it:
+   Then cut the line branch, `release/X.Y`, if it does not exist yet ([The line branch](#the-line-branch)).
+
+   For any release except the first on a line cut from trunk, look for fixes that landed on trunk and never reached the line. Nothing else reports one, and the release ships without it:
+
+   ```bash
+   git fetch origin trunk release/X.Y
+   git log --oneline --no-merges --cherry-pick --right-only origin/release/X.Y...origin/trunk
+   ```
+
+   The list also holds the next version's work, and can hold a fix that was already cherry-picked, when its conflicts were resolved or the code around it differs, so read it by hand. The release manager decides which fixes the release needs. Bring those to the line branch first, as [Fixes for a version that has a line branch](#fixes-for-a-version-that-has-a-line-branch) says.
+
+   Then branch `release/X.Y.Z` from the line branch:
 
    ```bash
    git fetch origin release/X.Y
@@ -136,11 +147,19 @@ The fingerprint reads `53:67:F2:0C:7A:DE:0E:2B:CA:79:09:15:05:6D:08:6B:72:0C:33:
 
 List every check in section 2 that has not run, such as the Windows signature check when neither a Windows machine nor `osslsigncode` was at hand. Merge with a check outstanding only as a decision, and name the check in the pull request.
 
-Check that the head you checked already contains the line branch, which moves when a fix is merged into it. The second command prints `up to date`; if it prints nothing, update the branch with the line branch, wait for the new head's build, and download and check the artifacts again from it:
+Check that the head you checked already contains the line branch, which moves when a fix is merged into it. The second command prints `up to date`; if it prints nothing, update the branch as shown below, wait for the new head's build, and download and check the artifacts again from it:
 
 ```bash
 git fetch origin release/X.Y "pull/<number>/head"
 git merge-base --is-ancestor origin/release/X.Y <head commit you checked> && echo up to date
+```
+
+To update the branch, merge the line branch into it, never trunk:
+
+```bash
+git switch release/X.Y.Z
+git merge origin/release/X.Y
+git push origin release/X.Y.Z
 ```
 
 The files from the build you checked last are what the release ships.
@@ -184,7 +203,7 @@ git log --oneline --no-merges --cherry-pick --right-only <base tag>...<bump comm
 git rev-list --count --no-merges --cherry-pick --right-only <base tag>...<bump commit SHA>
 ```
 
-The `log` line lists the commits the notes cover, and the `rev-list` line gives the count the opening paragraph uses (it includes the bump commit). `--cherry-pick` drops a trunk fix that an earlier patch already shipped as a cherry-pick. A cherry-pick that needed its conflicts resolved no longer matches its trunk commit and stays listed: leave it out of the notes by hand.
+The `log` line lists the commits the notes cover, and the `rev-list` line gives the count the opening paragraph uses (it includes the bump commit). `--cherry-pick` drops a trunk fix that an earlier patch already shipped as a cherry-pick. A cherry-pick whose conflicts were resolved, or that landed beside different code, may no longer match its trunk commit and stays listed: leave it out of the notes by hand.
 
 Then create the tag and the release together, on the bump commit. Every file is named by its path and `--repo` names the repository, so the command can run from anywhere:
 
@@ -261,8 +280,40 @@ git push -u origin <type>/<issue>-<change>-X.Y
 gh pr create --base release/X.Y --title "<trunk pull request's title> (X.Y backport of #<number>)"
 ```
 
-`<type>` is `fix/` for a fix and `update/` for docs or screenshots, as in [AGENTS.md](AGENTS.md#branch-names-follow-gutenbergs-convention). `-x` writes the trunk commit into the local commit message, but the squash merge replaces that message with the pull request's description, so name the trunk commit and the trunk pull request in the description. If the cherry-pick conflicts, resolve it on this branch and say in the description what differs from the trunk change. Before merging it, check that `gh pr checks <number>` lists no failing or pending check, as in section 3. A fix for two line branches takes one pull request for each.
+`<type>` is `fix/` for a fix and `update/` for docs or screenshots, as in [AGENTS.md](AGENTS.md#branch-names-follow-gutenbergs-convention). `-x` writes the trunk commit into the local commit message, but the squash merge replaces that message with the pull request's description, so name the trunk commit and the trunk pull request in the description. Each fix gets its own pull request, so it can be reviewed and reverted alone. Before merging it, check that `gh pr checks <number>` lists no failing or pending check, as in section 3. A fix for two line branches takes one pull request for each.
 
 Only fixes, and docs and screenshots for that version, go to a line branch, never a feature. A bug that no longer exists on trunk is fixed on the line branch alone; say why in the pull request.
 
 When the version's next release is cut, its bump pull request starts from the line branch, so it carries every fix merged into it by then.
+
+### When a cherry-pick conflicts
+
+Resolve it on the same branch, then continue:
+
+```bash
+git status
+git add <resolved files>
+git cherry-pick --continue
+```
+
+`git cherry-pick --abort` puts the branch back as it was. Say in the pull request's description what differs from the trunk change, and test it on the line branch's code, since it is no longer the change that was tested on trunk.
+
+### When a fix depends on work that is only on trunk
+
+Do not bring the other work along with it. Write a smaller fix for the line branch, in a pull request that names the trunk one and says how it differs, or leave the fix for the next version and list the problem under **Known issues** in the release notes.
+
+### When a feature has to come out of a release
+
+Revert it on the line branch only. Trunk keeps it, so the next version still has it:
+
+```bash
+git fetch origin release/X.Y
+git switch --no-track -c remove/<issue>-<feature>-X.Y origin/release/X.Y
+git revert <squash commit of the feature>
+git push -u origin remove/<issue>-<feature>-X.Y
+gh pr create --base release/X.Y --title "Remove <feature> from X.Y"
+```
+
+A feature that took several pull requests is reverted newest first, with every commit named in that order on the `git revert` line.
+
+The commands in [section 4](#4-publish-the-github-release) that list what the release notes cover can get both versions wrong here. In this version's notes, leave out the feature and its revert, except in a beta that follows one with the feature: its notes say that the feature was removed. In the next version's notes, add the feature by hand: its commit is already in this version's history, so the list omits it. Open an issue in the next version's milestone when you revert, so that it is not forgotten.
