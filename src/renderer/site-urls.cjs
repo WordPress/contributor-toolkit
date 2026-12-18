@@ -49,9 +49,10 @@ const ADMIN_USERNAME = 'admin';
  *
  * The query is Playground's own: with PLAYGROUND_FORCE_AUTO_LOGIN_ENABLED,
  * which every site is served with (playground-plan.cjs), its auto-login
- * mu-plugin logs the browser in as the named user on that request. Only this
- * link does it: the site's front end and wp-login.php stay logged out until
- * the contributor logs in, so a ticket about either can still be tested.
+ * mu-plugin logs the browser in as the named user. It is an ordinary session,
+ * so the front end is logged in from then on too. No other address does it: a
+ * browser that has not used this link stays logged out, so a ticket about the
+ * logged-out site or wp-login.php can still be tested.
  *
  * @param {string} serverUrl
  * @return {string}

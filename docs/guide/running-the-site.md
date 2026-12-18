@@ -31,7 +31,7 @@ Every site uses the same credentials, shown under **Server** in the details:
 - Username: `admin`
 - Password: `password`
 
-The **wp-admin** link opens the dashboard already logged in as `admin`. The site itself, and `wp-login.php`, stay logged out until you log in, so you can still test what a visitor sees.
+The **wp-admin** link logs your browser in as `admin` and opens the dashboard. Until you use it or log in yourself, the site stays logged out. To see what a visitor sees after that, log out or use a private window.
 
 ## What the dev server actually runs
 
