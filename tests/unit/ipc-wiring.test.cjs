@@ -7101,6 +7101,62 @@ test('editor:list asks editor-launch what is installed, without a shell', async 
 	assert.equal(result.names.cursor, 'Cursor');
 });
 
+test('xdebug:launch-config-file delegates with the registered sites and generated config', async () => {
+	const xdebugLaunchConfigFile = spy(async () => ({ ok: true, exists: true, created: true }));
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ sites: [SITE] }).stubs,
+			'./xdebug-launch-file.cjs': { xdebugLaunchConfigFile }
+		}
+	});
+	const config = '{"version":"0.2.0"}';
+
+	assert.deepEqual(await main.invoke('xdebug:launch-config-file', SITE, config, true), { ok: true, exists: true, created: true });
+
+	assert.equal(xdebugLaunchConfigFile.calls.length, 1);
+	const [sitePath, options] = xdebugLaunchConfigFile.calls[0];
+	assert.equal(sitePath, SITE);
+	assert.deepEqual(options.sites, [SITE]);
+	assert.ok(Array.isArray(options.pending));
+	assert.equal(options.config, config);
+	assert.equal(options.create, true);
+	assert.equal(typeof options.realPath, 'function');
+	assert.equal(typeof options.stat, 'function');
+	assert.equal(typeof options.mkdir, 'function');
+	assert.equal(typeof options.open, 'function');
+	assert.equal(typeof options.unlink, 'function');
+});
+
+test('xdebug:launch-config-file refuses to create the file for a legacy site', async () => {
+	const xdebugLaunchConfigFile = spy(async () => ({ ok: true, exists: false, created: false }));
+	const settings = fakeSettingsStore({ sites: ['/sites/wp'] });
+	const main = loadMain({
+		stubs: legacyStubs(settings, { './xdebug-launch-file.cjs': { xdebugLaunchConfigFile } })
+	});
+
+	assert.deepEqual(await main.invoke('xdebug:launch-config-file', '/sites/wp', '{}', false), { ok: true, exists: false, created: false });
+	const refused = await main.invoke('xdebug:launch-config-file', '/sites/wp', '{}', true);
+	assert.equal(refused.ok, false);
+	assert.equal(refused.code, 'legacy-site');
+	assert.match(refused.error, /earlier version of the app/);
+	assert.equal(xdebugLaunchConfigFile.calls.length, 1, 'the create request is blocked before reaching the file writer');
+});
+
+test('xdebug:launch-config-file does not inspect an unregistered path for legacy state', async () => {
+	const isLegacySite = spy(async () => true);
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ sites: ['/sites/wp'] }).stubs,
+			'./git-read.cjs': { isLegacySite }
+		}
+	});
+
+	assert.deepEqual(await main.invoke('xdebug:launch-config-file', '/sites/other', '{}', true), { ok: false, reason: 'unregistered-site' });
+	assert.deepEqual(isLegacySite.calls, []);
+});
+
 test('dir:show asks site-registry whether the path may be revealed', async () => {
 	const revealRegisteredSite = spy(async () => ({ ok: true }));
 	const main = loadMain({
@@ -8374,6 +8430,7 @@ const WIRED = new Set([
 	'trac:list-attachments',
 	'editor:list',
 	'editor:open',
+	'xdebug:launch-config-file',
 	'dir:show',
 	'wordpress:setup',
 	'wp-debug:clear',
