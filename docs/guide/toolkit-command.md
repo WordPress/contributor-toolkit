@@ -98,12 +98,16 @@ The `code` says why, so a tool can decide what to do next:
 | `busy` | The site is in the middle of something: a build, an update, a switch, or a question the window is asking you. Try again when it has finished or been answered. |
 | `declined` | The pull request's preview was closed in the window without checking it out. |
 | `site-not-open`, `window-not-ready`, `window-closed` | The app's window was not there to do it: it was closed, reloaded, or the site is still being created or deleted. Try again. |
+| `not-running` | The app is closed and the command could not open it. Open the app and try again. |
+| `timeout` | The app did not answer the command in time. It may still be doing what was asked: look at its window, and do not run the command again until you have. |
+| `no-folder` | `create` was given no `--folder`, and no folder for new sites is chosen in the settings. |
 | `not-built` | The site's setup has not finished, so there is nothing to serve. Run `toolkit install`, then `toolkit run build`. |
 | `unsupported-script` | The script is not one the terminal allows for this site, or is a watch. |
 | `no-ticket`, `already-applied` | `patch apply` needs a linked ticket, and no patch applied already. |
 | `is-pull-request` | The number given to `ticket link` on a Gutenberg site is a pull request, not an issue. Use `pr checkout`. |
 | `legacy-site`, `merge-in-progress` | The checkout is in a state the app does not change: made by an old version of the app, or with a merge or rebase left unfinished from a terminal. The site's page says what to do. |
 | `dirty-trunk`, `dirty` | Edits in the checkout would be left behind or reset. The app is asking what to do with them in its window. |
+| `preview-failed` | The app could not read the pull request or the patch to preview it. The error says why. |
 | `no-latest-patch` | The ticket has no patch, or two are too close in time for the app to call one the latest. Choose one in the window. |
 | `trac-failed`, `patches-failed` | Trac or GitHub could not be read. If Trac asked for a human check, answer it in the app's window. |
 | `timed-out` | The app is still working on it, or still waiting for you to confirm a pull request. Look at its window before asking again. |
