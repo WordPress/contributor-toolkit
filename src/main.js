@@ -3046,13 +3046,15 @@ app.whenReady().then(async () => {
 	await applyStoredTheme();
 	// Before the menu and the window: both build their labels from `__()`.
 	applyLocale(await localeReply(), { setLocaleData, addFilter });
-	// What the About item shows. Linux shows nothing it is not given, and
-	// Windows and Linux reach it only from Help (#809).
+	// What the About panel shows on macOS and Linux, which shows nothing it is
+	// not given (#809).
 	app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
 	Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({
 		onOpenLog: () => shell.openPath(getLogFilePath()),
 		onShowLogsFolder: () => shell.showItemInFolder(getLogFilePath()),
 		onOpenSettings: openSettingsFromMenu,
+		// Windows only: elsewhere the item opens the system's own panel.
+		onShowAbout: () => dialog.showMessageBox({ type: 'info', title: APP_NAME, message: APP_NAME, detail: app.getVersion() }),
 		appName: APP_NAME
 	})));
 

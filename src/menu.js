@@ -26,7 +26,7 @@ const { __, _x, sprintf } = require('@wordpress/i18n');
 
 const isMac = (platform = process.platform) => platform === 'darwin';
 
-function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, appName = '', platform = process.platform } = {}) {
+function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, onShowAbout, appName = '', platform = process.platform } = {}) {
 	const mac = isMac(platform);
 	const settings = {
 		id: 'settings',
@@ -35,8 +35,14 @@ function buildMenuTemplate({ onOpenLog, onShowLogsFolder, onOpenSettings, appNam
 		click: () => onOpenSettings?.()
 	};
 	const toggleDevTools = { role: 'toggleDevTools', label: __('Toggle Developer Tools') };
-	// translators: %s: the app's name, WordPress Contributor Toolkit.
-	const about = { role: 'about', label: sprintf(__('About %s'), appName) };
+	const about = {
+		id: 'about',
+		// translators: %s: the app's name, WordPress Contributor Toolkit.
+		label: sprintf(__('About %s'), appName),
+		// Electron's own box on Windows has no option for its title, and puts
+		// `app.name` there, so main shows one instead.
+		...(platform === 'win32' ? { click: () => onShowAbout?.() } : { role: 'about' })
+	};
 	return [
 		// On macOS the first submenu is the app menu (About/Quit/Services). On
 		// Windows and Linux those items live under File instead, so this entry

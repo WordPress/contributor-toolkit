@@ -33,7 +33,7 @@ test('the app menu is macOS-only', () => {
 test('Settings… is in the app menu on macOS and under File elsewhere, with the platform shortcut', () => {
 	const mac = buildMenuTemplate({ platform: 'darwin' });
 	const appMenu = mac.find((item) => item.role === 'appMenu').submenu;
-	assert.deepEqual(appMenu.filter((i) => i.id).map((i) => i.label), ['Settings…']);
+	assert.deepEqual(appMenu.filter((i) => i.id).map((i) => i.id), ['about', 'settings']);
 	assert.deepEqual(appMenu.filter((i) => i.role).map((i) => i.role), ['about', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
 	assert.deepEqual(mac.find((item) => item.role === 'fileMenu').submenu.map((i) => i.role), ['close'], 'File keeps its default items on macOS');
 
@@ -59,7 +59,7 @@ test('Settings… invokes the handler it was given, and does not throw without o
 test('Help exposes both log entries plus DevTools', () => {
 	const items = helpItems(buildMenuTemplate({}));
 	assert.deepEqual(
-		items.filter((i) => i.label && !i.role).map((i) => i.label),
+		items.filter((i) => i.label && !i.role && i.id !== 'about').map((i) => i.label),
 		['Open App Log', 'Show Logs Folder']
 	);
 	assert.ok(items.some((i) => i.role === 'toggleDevTools'));
@@ -71,11 +71,22 @@ test('About is the last Help item on Windows and Linux, and only in the app menu
 	for (const platform of ['win32', 'linux']) {
 		const items = helpItems(buildMenuTemplate({ platform, appName: 'Toolkit' }));
 		const last = items.at(-1);
-		assert.equal(last.role, 'about', platform);
+		assert.equal(last.id, 'about', platform);
 		assert.equal(last.label, 'About Toolkit', platform);
 		assert.equal(items.at(-2).type, 'separator', platform);
 	}
-	assert.ok(!helpItems(buildMenuTemplate({ platform: 'darwin' })).some((i) => i.role === 'about'));
+	assert.ok(!helpItems(buildMenuTemplate({ platform: 'darwin' })).some((i) => i.id === 'about'));
+});
+
+test('About opens the app\'s own box on Windows, and the system\'s panel elsewhere', () => {
+	let shown = 0;
+	const about = (platform) => buildMenuTemplate({ platform, onShowAbout: () => { shown++; } })
+		.flatMap((menu) => menu.submenu).find((i) => i.id === 'about');
+	// A role wins over a click, so the Windows item must not have one.
+	assert.equal(about('win32').role, undefined);
+	about('win32').click();
+	assert.equal(shown, 1);
+	for (const platform of ['darwin', 'linux']) assert.equal(about(platform).role, 'about', platform);
 });
 
 test('Help entries invoke the handlers they were given', () => {
@@ -104,7 +115,7 @@ test('Help labels are translated when the template is built, not when the module
 	addFilter('i18n.gettext', 'test/pseudo-locale', (text) => pseudoLocalize(text));
 	t.after(() => removeFilter('i18n.gettext', 'test/pseudo-locale'));
 	assert.deepEqual(
-		helpItems(buildMenuTemplate({})).filter((i) => i.label && !i.role).map((i) => i.label),
+		helpItems(buildMenuTemplate({})).filter((i) => i.label && !i.role && i.id !== 'about').map((i) => i.label),
 		[pseudoLocalize('Open App Log'), pseudoLocalize('Show Logs Folder')]
 	);
 	assert.equal(

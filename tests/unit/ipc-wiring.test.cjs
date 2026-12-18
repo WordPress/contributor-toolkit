@@ -102,6 +102,7 @@ function createElectronStub({ ready = false } = {}) {
 		showOpenDialog: [],
 		applicationMenu: [],
 		aboutPanelOptions: [],
+		showMessageBox: [],
 		quit: [],
 		relaunch: []
 	};
@@ -243,6 +244,10 @@ function createElectronStub({ ready = false } = {}) {
 			async showOpenDialog(options) {
 				calls.showOpenDialog.push(options);
 				return dialogResults.showOpenDialog;
+			},
+			async showMessageBox(options) {
+				calls.showMessageBox.push(options);
+				return { response: 0 };
 			}
 		},
 		shell: {
@@ -2857,8 +2862,22 @@ test('the ready path gives the About panel the app\'s name and version (#809)', 
 	await menuBuilt(main);
 	const { productName } = require('../../package.json').build;
 	assert.deepEqual(main.calls.aboutPanelOptions, [{ applicationName: productName, applicationVersion: '0.0.0-test' }]);
-	const about = main.calls.applicationMenu[0].template.flatMap((menu) => menu.submenu || []).find((item) => item.role === 'about');
+	const about = main.calls.applicationMenu[0].template.flatMap((menu) => menu.submenu || []).find((item) => item.id === 'about');
 	assert.equal(about.label, `About ${productName}`);
+});
+
+// Electron's own box on Windows is titled with `app.name`, the package's name.
+test('About on Windows opens a box titled with the app\'s name, with the version in it (#809)', async () => {
+	const { buildMenuTemplate } = require('../../src/menu.js');
+	const main = loadMain({ ready: true, stubs: {
+		...silentLogging(), ...fakeSettingsStore().stubs,
+		'./i18n.cjs': { resolveCatalog: async () => null },
+		'./menu': { buildMenuTemplate: (options) => buildMenuTemplate({ ...options, platform: 'win32' }) }
+	} });
+	await menuBuilt(main);
+	main.calls.applicationMenu[0].template.find((menu) => menu.role === 'help').submenu.find((item) => item.id === 'about').click();
+	const { productName } = require('../../package.json').build;
+	assert.deepEqual(main.calls.showMessageBox, [{ type: 'info', title: productName, message: productName, detail: '0.0.0-test' }]);
 });
 
 test('the menu\'s Settings… opens the dialog in the main window, listed first or not (#559)', async () => {

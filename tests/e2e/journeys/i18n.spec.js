@@ -549,7 +549,7 @@ test( 'the app menu and the native file dialogs are translated in main', async (
 
 	const help = await app.evaluate( ( { Menu } ) => Menu.getApplicationMenu().items
 		.find( ( item ) => item.role === 'help' ).submenu.items
-		.filter( ( item ) => item.type === 'normal' && ! item.role )
+		.filter( ( item ) => item.type === 'normal' && ! item.role && item.id !== 'about' )
 		.map( ( item ) => item.label ) );
 	expect( help ).toEqual( [ pseudoLocalize( 'Open App Log' ), pseudoLocalize( 'Show Logs Folder' ) ] );
 	expect( await app.evaluate( ( { Menu } ) => Menu.getApplicationMenu().getMenuItemById( 'settings' ).label ) ).toBe( pseudoLocalize( 'Settings…' ) );
