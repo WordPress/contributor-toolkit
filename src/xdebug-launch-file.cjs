@@ -43,12 +43,13 @@ async function existingLaunchFile(file, root, { realPath, stat }) {
  * @param {Function} deps.realPath
  * @param {Function} deps.stat
  * @param {Function} deps.mkdir
- * @param {Function} deps.writeFile
+ * @param {Function} deps.open
+ * @param {Function} deps.unlink
  * @param {string}   [deps.config]
  * @param {boolean}  [deps.create]
  * @return {Promise<{ok: boolean, exists?: boolean, created?: boolean, reason?: string}>}
  */
-async function xdebugLaunchConfigFile(sitePath, { sites, pending, realPath, stat, mkdir, writeFile, config, create = false } = {}) {
+async function xdebugLaunchConfigFile(sitePath, { sites, pending, realPath, stat, mkdir, open, unlink, config, create = false } = {}) {
 	if (!isActionableSite(sitePath, { sites, pending })) return refusal('unregistered-site');
 	if (create) {
 		if (typeof config !== 'string' || Buffer.byteLength(config, 'utf8') > MAX_CONFIG_BYTES) return refusal('invalid-config');
@@ -96,11 +97,21 @@ async function xdebugLaunchConfigFile(sitePath, { sites, pending, realPath, stat
 	const current = await existingLaunchFile(file, root, { realPath, stat });
 	if (!current.ok || current.exists || !create) return current;
 
+	let handle;
 	try {
-		await writeFile(file, config, { encoding: 'utf8', flag: 'wx' });
-		return { ok: true, exists: true, created: true };
+		handle = await open(file, 'wx');
 	} catch (error) {
 		if (error?.code === 'EEXIST') return existingLaunchFile(file, root, { realPath, stat });
+		return refusal('file-unavailable');
+	}
+
+	try {
+		await handle.writeFile(config, { encoding: 'utf8' });
+		await handle.close();
+		return { ok: true, exists: true, created: true };
+	} catch {
+		try { await handle.close(); } catch {}
+		try { await unlink(file); } catch {}
 		return refusal('file-unavailable');
 	}
 }

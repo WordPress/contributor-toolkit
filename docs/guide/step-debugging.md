@@ -22,15 +22,16 @@ If you chose one of these editors as your **Code editor** on the **General** tab
 
 Cursor uses the same setup as VS Code: choose **Cursor** in the menu, and follow the same steps in Cursor.
 
-1. In VS Code, install the **PHP Debug** extension by Xdebug.
+1. In VS Code, install the [**PHP Debug** extension by Xdebug](https://marketplace.visualstudio.com/items?itemName=xdebug.php-debug).
 2. Open the site's folder.
-3. In the site's details, select **Set up Xdebug for your editor**, choose **VS Code**, then select **Copy launch.json**, and paste it into `.vscode/launch.json` in that folder.
-4. Open **Run and Debug**, choose **Listen for Xdebug**, and start it.
-5. Set a breakpoint, and load a page of the site in the browser.
+3. In the site's details, select **Set up Xdebug for your editor**, and choose **VS Code**.
+4. In the dialog, select **Add launch.json and open in VS Code** if `.vscode/launch.json` is missing, or **Open launch.json in VS Code to edit** if it already exists. The first action creates the file without replacing an existing one; the second opens your file as-is.
+5. Open **Run and Debug**, choose **Listen for Xdebug**, and start it.
+6. Set a breakpoint, and load a page of the site in the browser.
 
 The launch.json listens on `127.0.0.1` only, so other machines on your network cannot connect to it.
 
-The app does not write `.vscode/launch.json` for you, but it does keep the file out of your patch: the site's local Git excludes leave out editor folders such as `.vscode/` and `.zed/`, so Zed's `.zed/debug.json` stays out too. Gutenberg's own files in `.vscode/`, such as `launch-example.json`, are tracked, so a change to one of them is still part of your work.
+The app can create `.vscode/launch.json` when it is missing, but never replaces an existing one. The site's local Git excludes keep editor folders such as `.vscode/` and `.zed/` out of your patch, so Zed's `.zed/debug.json` stays out too. Gutenberg's own files in `.vscode/`, such as `launch-example.json`, are tracked, so a change to one of them is still part of your work.
 
 ## Connect PhpStorm
 

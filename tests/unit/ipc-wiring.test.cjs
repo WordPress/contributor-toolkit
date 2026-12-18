@@ -7124,7 +7124,37 @@ test('xdebug:launch-config-file delegates with the registered sites and generate
 	assert.equal(typeof options.realPath, 'function');
 	assert.equal(typeof options.stat, 'function');
 	assert.equal(typeof options.mkdir, 'function');
-	assert.equal(typeof options.writeFile, 'function');
+	assert.equal(typeof options.open, 'function');
+	assert.equal(typeof options.unlink, 'function');
+});
+
+test('xdebug:launch-config-file refuses to create the file for a legacy site', async () => {
+	const xdebugLaunchConfigFile = spy(async () => ({ ok: true, exists: false, created: false }));
+	const settings = fakeSettingsStore({ sites: ['/sites/wp'] });
+	const main = loadMain({
+		stubs: legacyStubs(settings, { './xdebug-launch-file.cjs': { xdebugLaunchConfigFile } })
+	});
+
+	assert.deepEqual(await main.invoke('xdebug:launch-config-file', '/sites/wp', '{}', false), { ok: true, exists: false, created: false });
+	const refused = await main.invoke('xdebug:launch-config-file', '/sites/wp', '{}', true);
+	assert.equal(refused.ok, false);
+	assert.equal(refused.code, 'legacy-site');
+	assert.match(refused.error, /earlier version of the app/);
+	assert.equal(xdebugLaunchConfigFile.calls.length, 1, 'the create request is blocked before reaching the file writer');
+});
+
+test('xdebug:launch-config-file does not inspect an unregistered path for legacy state', async () => {
+	const isLegacySite = spy(async () => true);
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ sites: ['/sites/wp'] }).stubs,
+			'./git-read.cjs': { isLegacySite }
+		}
+	});
+
+	assert.deepEqual(await main.invoke('xdebug:launch-config-file', '/sites/other', '{}', true), { ok: false, reason: 'unregistered-site' });
+	assert.deepEqual(isLegacySite.calls, []);
 });
 
 test('dir:show asks site-registry whether the path may be revealed', async () => {

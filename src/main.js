@@ -3847,13 +3847,19 @@ ipcMain.handle('editor:list', async () => ({
 
 ipcMain.handle('xdebug:launch-config-file', async (_e, sitePath, config, create) => {
 	const s = await getStore();
+	const sites = s.get('sites');
+	if (create && Array.isArray(sites) && sites.includes(sitePath)) {
+		const blocked = await legacySiteBlock(sitePath);
+		if (blocked) return blocked;
+	}
 	const result = await xdebugLaunchConfigFile(sitePath, {
-		sites: s.get('sites'),
+		sites,
 		pending: setupTracker.paths(),
 		realPath: (target) => fs.promises.realpath(target),
 		stat: (target) => fs.promises.stat(target),
 		mkdir: (target, options) => fs.promises.mkdir(target, options),
-		writeFile: (target, content, options) => fs.promises.writeFile(target, content, options),
+		open: (target, flags) => fs.promises.open(target, flags),
+		unlink: (target) => fs.promises.unlink(target),
 		config,
 		create
 	});

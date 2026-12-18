@@ -6,6 +6,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { check as checkIcon, copy as copyIcon, error as errorIcon } from '@wordpress/icons';
 import { Button, Dialog, Notice, Stack, Text } from '@wordpress/ui';
 import { XDEBUG_PORT } from '../xdebug.cjs';
+import { fileButtonLabel } from '../xdebug-setup.cjs';
 
 // The notes are there from the dialog's first moment, and read with it.
 const SILENT = '';
@@ -122,28 +123,6 @@ function VsCodeSteps({ config, onCopy, sitePath, editorPath, editorName, isOpen 
     }
   }, [config, editorName, editorPath, sitePath]);
 
-  const fileButtonLabel = () => {
-    if (fileStatus === 'checking') return __('Checking launch.json…');
-    if (fileStatus === 'exists') {
-      return sprintf(
-        // translators: %s: an editor's name, such as VS Code.
-        __('Open launch.json in %s to edit'),
-        editorName
-      );
-    }
-    if (fileStatus === 'unknown') {
-      return sprintf(
-        // translators: %s: an editor's name, such as VS Code.
-        __('Add or open launch.json in %s'),
-        editorName
-      );
-    }
-    return sprintf(
-      // translators: %s: an editor's name, such as VS Code.
-      __('Add launch.json and open in %s'),
-      editorName
-    );
-  };
   const extensionLink = (
     <ExternalLink
       href={PHP_DEBUG_EXTENSION_URL}
@@ -159,7 +138,7 @@ function VsCodeSteps({ config, onCopy, sitePath, editorPath, editorName, isOpen 
           <pre className="xdebug-launch-config">{config}</pre>
           <Stack direction="row" justify="space-between" gap="sm">
             <Button variant="outline" tone="neutral" size="compact" disabled={fileBusy || fileStatus === 'checking' || !editorPath} onClick={() => openLaunchFile()}>
-              {fileBusy ? __('Opening…') : fileButtonLabel()}
+              {fileBusy ? __('Opening…') : fileButtonLabel(fileStatus, editorName)}
             </Button>
             <CopyButton text={config} label={__('Copy launch.json')} onCopy={onCopy} />
           </Stack>

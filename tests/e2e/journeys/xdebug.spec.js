@@ -149,8 +149,8 @@ test( 'the Debugging row says when Xdebug is on, and a server started with it of
 	await expect( addLaunch ).toBeEnabled();
 	await addLaunch.click();
 	const launchFile = path.join( site.dir, '.vscode', 'launch.json' );
-	expect( fs.readFileSync( launchFile, 'utf8' ) ).toBe( await vscode.locator( '.xdebug-launch-config' ).textContent() );
 	await expect.poll( () => app.evaluate( () => global.e2eEditorOpens ) ).toEqual( [ { sitePath: site.dir, editorPath: '/e2e/vscode', relPath: '.vscode/launch.json' } ] );
+	expect( fs.readFileSync( launchFile, 'utf8' ) ).toBe( await vscode.locator( '.xdebug-launch-config' ).textContent() );
 
 	// INVARIANT — reopening an existing file offers the edit action and does
 	// not replace the contributor's configuration.
