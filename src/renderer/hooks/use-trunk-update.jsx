@@ -58,9 +58,10 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
   const [dirtyError, setDirtyError] = useState(null); // failure text shown inside the dirty-tree modal
   const [updateLockfileChanged, setUpdateLockfileChanged] = useState(false);
   const [lastUpdateSummary, setLastUpdateSummary] = useState(null);
-  // Whether the last update could not get trunk at all. The page says so in
-  // the terminal only; this is for a caller that is not the page (#764).
-  const [updateFetchFailed, setUpdateFetchFailed] = useState(false);
+  // Why the last update could not get trunk at all, in main's code and
+  // sentence, or null. The page says so in the terminal only; this is for a
+  // caller that is not the page (#764).
+  const [updateFailure, setUpdateFailure] = useState(null);
   const updateStartRef = useRef(null);
   const savedPatchPathRef = useRef(null);
   const isUpdating = updateState !== 'idle';
@@ -205,7 +206,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
     terminalKillRef.current = () => { killCurrent().catch(() => {}); };
     setUpdateLockfileChanged(false);
     setLastUpdateSummary(null);
-    setUpdateFetchFailed(false);
+    setUpdateFailure(null);
     updateStartRef.current = Date.now();
     setUpdateState('fetching');
     window.api.updateTrunk(sitePath, ({ data }) => writeToTerminal(data), (res) => {
@@ -215,7 +216,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
         // read, or an update that could not fetch looks like one that was
         // never asked for.
         revealTerminal();
-        setUpdateFetchFailed(true);
+        setUpdateFailure({ code: res?.code || null, error: res?.error || '' });
         finishUpdate();
         return;
       }
@@ -330,7 +331,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
   };
 
   return {
-    updateFetchFailed,
+    updateFailure,
     updateState,
     isUpdating,
     updateHeld,

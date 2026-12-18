@@ -407,6 +407,13 @@ async function unlinkTicket(ctx) {
 	return switchTicket(ctx, '', undefined);
 }
 
+// The two refusals main gives every write on a site it will not change now:
+// one an earlier version of the app made, and one with a merge left
+// unfinished from a terminal. A tool is told which, in main's code, since
+// neither is about the patch or the update it asked for.
+const SITE_REFUSALS = ['legacy-site', 'merge-in-progress'];
+const mainsCode = (code, otherwise) => (SITE_REFUSALS.includes(code) ? code : otherwise);
+
 // How a preview the row asked for ended: it is there, or the page says why
 // it is not. `key` is what the page shows as being fetched meanwhile.
 function previewOutcome(key, matches) {
@@ -418,7 +425,7 @@ function previewOutcome(key, matches) {
 		}
 		if (apply.preview && matches(apply.preview)) return ok(apply.preview);
 		if (!seen) return null;
-		return refusal('preview-failed', apply.error || 'The app could not read that. Its window says why.');
+		return refusal(mainsCode(apply.errorCode, 'preview-failed'), apply.error || 'The app could not read that. Its window says why.');
 	};
 }
 
@@ -431,7 +438,7 @@ function applyOutcome() {
 		if (!idle(snapshot)) return null;
 		const { apply, ticket } = snapshot;
 		if (ticket.blocked) return switchRefusal({ code: 'dirty-trunk', canCarry: false, files: ticket.blocked.files });
-		if (apply.error) return refusal('apply-failed', apply.error);
+		if (apply.error) return refusal(mainsCode(apply.errorCode, 'apply-failed'), apply.error);
 		return ok({});
 	};
 	outcome.hasBegun = idle.hasBegun;
@@ -540,7 +547,7 @@ function updateOutcome() {
 			return null;
 		}
 		if (!seen) return null;
-		if (update.failed) return refusal('update-failed', 'The update could not get the latest trunk. Why is in the app’s terminal.');
+		if (update.failed) return refusal(mainsCode(update.failed.code, 'update-failed'), (SITE_REFUSALS.includes(update.failed.code) && update.failed.error) || 'The update could not get the latest trunk. Why is in the app’s terminal.');
 		return ok({ updated: Boolean(update.summary) });
 	};
 	// A question asked is a beginning too: it is answered by the first
