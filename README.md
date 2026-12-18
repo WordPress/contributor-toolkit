@@ -8,7 +8,7 @@ It is made for first-time contributors, including people at Contributor Days, an
 
 **[Download the latest release](https://github.com/WordPress/contributor-toolkit/releases/latest)** or **[read the getting started guide](https://wordpress.github.io/contributor-toolkit/guide/getting-started)**.
 
-![A site ready for work: the sites list, the page's header with the server's and the build watch's menus and Review & submit changes, the Trac ticket card with a ticket linked and the pull requests that cite it, and the site's details with its server and build watch](https://wordpress.github.io/contributor-toolkit/screenshots/site-view.png)
+![A site ready for work: the sites list, the page's header with the server's and the build watch's buttons and Review & submit changes, the Trac ticket card with a ticket linked and the pull requests that cite it, and the site's details with its server and build watch](https://wordpress.github.io/contributor-toolkit/screenshots/site-view.png)
 
 ## Why
 

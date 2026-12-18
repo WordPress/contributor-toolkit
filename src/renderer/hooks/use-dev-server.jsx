@@ -3,7 +3,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { serveWithoutWatch } from '../dev-server-command.cjs';
 
 // The site's dev server (#554): whether it is starting or up, its address, and
-// what starts and stops it, which the header's menu and the details each
+// what starts and stops it, which the header and the details each
 // have a control for (#557), as the setup checklist has before them.
 //
 // Starting is a sequence. The server serves build/, so a start first makes
@@ -220,7 +220,7 @@ export function useDevServer({ sitePath, confirm, projectBuild, hasBuilt, setHas
       // A built site whose watch would first remove build/ (Gutenberg's npm run
       // dev, #488) has nothing to wait for: the server starts on the build/ it
       // has, in seconds instead of the watch's rebuild (#499). The watch stays
-      // where the contributor left it; Start build watch, or an apply, brings
+      // where the contributor left it; Start build, or an apply, brings
       // it up when it is wanted. The rule, including what a watch already up
       // or cut short means, is serveWithoutWatch's. "Built" is read afresh:
       // the state copy is as old as the last status poll, and build/ may
@@ -230,7 +230,7 @@ export function useDevServer({ sitePath, confirm, projectBuild, hasBuilt, setHas
       if (!current()) return;
       if (serveWithoutWatch({ hasBuilt: builtNow, watchState: watchStateRef.current, buildInterrupted: buildInterruptedRef.current }, projectBuild)) {
         // translators: %s: the folder the site is served from, build/.
-        appendRuntime(`${sprintf(__('%s is complete: starting the server without the build watch. Start build watch to compile edits on save.'), 'build/')}\n`);
+        appendRuntime(`${sprintf(__('%s is complete: starting the server without the build watch. Click Start build to compile edits on save.'), 'build/')}\n`);
         startPhpServer().catch(() => {});
         return;
       }
