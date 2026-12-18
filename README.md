@@ -1,20 +1,16 @@
-## WordPress Contributor Toolkit (Electron)
+# WordPress Contributor Toolkit
 
 [![Unit tests](https://github.com/WordPress/contributor-toolkit/actions/workflows/unit-tests.yml/badge.svg?branch=trunk)](https://github.com/WordPress/contributor-toolkit/actions/workflows/unit-tests.yml) [![E2E](https://github.com/WordPress/contributor-toolkit/actions/workflows/e2e.yml/badge.svg?branch=trunk)](https://github.com/WordPress/contributor-toolkit/actions/workflows/e2e.yml) [![Latest release](https://img.shields.io/github/v/release/WordPress/contributor-toolkit)](https://github.com/WordPress/contributor-toolkit/releases/latest) [![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FWordPress%2Fcontributor-toolkit%2Fmetrics%2Fbadge.json)](https://github.com/WordPress/contributor-toolkit/blob/trunk/STATS.md)
 
-Make WordPress posts:
-- [WordPress Core Dev Environment Toolkit: A Faster Path to Your First Core Contribution](https://make.wordpress.org/core/2026/04/16/wordpress-core-dev-environment-toolkit-a-faster-path-to-your-first-core-contribution/) (April 2026)
-- [WordPress Contributor Toolkit 1.0: A smoother workflow for your first Core contribution](https://make.wordpress.org/core/2026/08/14/wordpress-contributor-toolkit-1-0-a-smoother-workflow-for-your-first-core-contribution/) (August 2026)
-- [WordPress Contributor Toolkit 1.2: One app for your first Core or Gutenberg contribution](https://make.wordpress.org/core/2026/09/25/wordpress-contributor-toolkit-1-2-one-app-for-your-first-core-or-gutenberg-contribution/) (September 2026)
-- [WordPress Contributor Toolkit 2.0: A redesigned app, in your language](https://make.wordpress.org/core/2026/10/23/wordpress-contributor-toolkit-2-0-a-redesigned-app-in-your-language/) (October 2026)
+The [WordPress Contributor Toolkit](https://wordpress.github.io/contributor-toolkit/) is a free, open-source desktop app from the WordPress project. It sets up a WordPress Core (`wordpress-develop`) or Gutenberg development environment, runs it, and turns your changes into a patch or pull request. You don't need to install Git, Node.js, npm or Docker.
 
-----
+It is made for first-time contributors, including people at Contributor Days, and runs on macOS (Apple Silicon), Windows (x64) and Linux (x86_64).
 
-The [WordPress Contributor Toolkit](https://make.wordpress.org/core/2026/09/25/wordpress-contributor-toolkit-1-2-one-app-for-your-first-core-or-gutenberg-contribution/) is a desktop Electron application (macOS on Apple Silicon, Windows, and Linux) that takes a contributor from nothing to a working development environment for WordPress Core or Gutenberg, lets them try the work that already exists on a Trac ticket or a GitHub issue, and lets them send their own change back: as a pull request, a Trac attachment, or a patch for a mentor. No Git, Node.js, npm or Docker on the host, and no push credential written to disk.
+**[Download the latest release](https://github.com/WordPress/contributor-toolkit/releases/latest)** or **[read the getting started guide](https://wordpress.github.io/contributor-toolkit/guide/getting-started)**.
 
 ![A site ready for work: the sites list, the page's header with the server's and the build watch's menus and Review & submit changes, the Trac ticket card with a ticket linked and the pull requests that cite it, and the site's details with its server and build watch](https://wordpress.github.io/contributor-toolkit/screenshots/site-view.png)
 
-### Why
+## Why
 
 One of the most common complaints from Contributor Day facilitators is this: participants spend the entire session trying to set up their local environment and never get to actually contribute.
 
@@ -38,7 +34,16 @@ Each of these has a page in the user guide.
 
 ## Documentation
 
-**The user guide lives at <https://wordpress.github.io/contributor-toolkit/>** — installing the app, creating a site, working on a Trac ticket, applying patches and PRs, and submitting your changes as a pull request, a Trac attachment, or a patch for a mentor. What follows here is only what a contributor to *this repository* needs.
+**The user guide lives at <https://wordpress.github.io/contributor-toolkit/>** — installing the app, creating a site, working on a Trac ticket, applying patches and PRs, and submitting your changes as a pull request, a Trac attachment, or a patch for a mentor.
+
+Make WordPress posts:
+- [WordPress Core Dev Environment Toolkit: A Faster Path to Your First Core Contribution](https://make.wordpress.org/core/2026/04/16/wordpress-core-dev-environment-toolkit-a-faster-path-to-your-first-core-contribution/) (April 2026)
+- [WordPress Contributor Toolkit 1.0: A smoother workflow for your first Core contribution](https://make.wordpress.org/core/2026/08/14/wordpress-contributor-toolkit-1-0-a-smoother-workflow-for-your-first-core-contribution/) (August 2026)
+- [WordPress Contributor Toolkit 1.2: One app for your first Core or Gutenberg contribution](https://make.wordpress.org/core/2026/09/25/wordpress-contributor-toolkit-1-2-one-app-for-your-first-core-or-gutenberg-contribution/) (September 2026)
+- [WordPress Contributor Toolkit 2.0: A redesigned app, in your language](https://make.wordpress.org/core/2026/10/23/wordpress-contributor-toolkit-2-0-a-redesigned-app-in-your-language/) (October 2026)
+- [WordPress Contributor Toolkit 2.1: Step through Core with Xdebug](https://make.wordpress.org/core/2026/12/08/wordpress-contributor-toolkit-2-1-step-through-core-with-xdebug/) (December 2026)
+
+What follows here is only what a contributor to *this repository* needs.
 
 ## Getting started
 
