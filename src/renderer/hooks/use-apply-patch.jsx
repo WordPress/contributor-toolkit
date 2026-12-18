@@ -9,6 +9,7 @@ import { tracReadToShow } from '../ticket-card.cjs';
 import { planApplySteps, updateStepStatuses, planWatchImpact, planTicketSwitchImpact, skipInstallMessage, APPLY_STATE_TO_STEP } from '../update-plan.cjs';
 import { applyLines, applyFinishMessage, resumedWatchHandOff } from '../watch-activity.cjs';
 import { watchOccupiesBuild } from '../watch-waiters.cjs';
+import { refusalCodeOnScreen } from '../control-requests.cjs';
 
 // Putting someone else's work on a site (#11, #458, #554): the patches and
 // pull requests a ticket offers, the preview of what one would change, and
@@ -94,15 +95,14 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
   // contributor has moved on from.
   const clearApplyError = () => { setApplyError(''); setApplyConflict(null); };
   // The code main refused with, kept beside the sentence it came with, for a
-  // caller that is not the page (#764). It counts only while that sentence
-  // is the one on screen, so nothing that clears or replaces the error has
-  // to clear this.
+  // caller that is not the page (#764). Whether it still counts is
+  // refusalCodeOnScreen's call, against the error on screen.
   const [applyRefusal, setApplyRefusal] = useState(null);
   const showRefusal = (res, message) => {
     setApplyError(message);
     setApplyRefusal({ code: res?.code || null, message });
   };
-  const applyErrorCode = applyRefusal && applyError && applyRefusal.message === applyError ? applyRefusal.code : null;
+  const applyErrorCode = refusalCodeOnScreen(applyRefusal, applyError);
   // Not every unhappy ending is a failure: a revert can find that the patch is
   // already gone, which resolves the situation rather than blocking it. Red
   // would read as "you broke something" when nothing is left to do.
@@ -336,9 +336,6 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
   const previewPr = async (pr) => {
     clearApplyError();
     setApplyNotice('');
-    // A question about trunk's edits left by an earlier switch is not about
-    // this one, and the preview would open hidden behind it.
-    setBlockedByTrunkWork(null);
     setFetchingPr(pr.number);
     try {
       const preview = await window.api.previewPullRequest(sitePath, pr.number);
@@ -383,7 +380,6 @@ export function useApplyPatch({ sitePath, project, workItem, showTracCards, isAc
   const previewAttachment = async (att) => {
     clearApplyError();
     setApplyNotice('');
-    setBlockedByTrunkWork(null);
     setFetchingAttachment(att.url);
     try {
       const res = await window.api.fetchTracAttachment(att.url);
