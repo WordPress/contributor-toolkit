@@ -1527,8 +1527,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   const controlState = useRef(null);
   useEffect(() => {
     const snapshot = {
-      ...rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving }),
-      asking: Boolean(asking),
+      ...rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen: Boolean(asking), dirtyModalOpen, previewOpen: Boolean(applyPreview) }),
       canServe: skipInit || hasBuilt,
       scripts: projectBuild.allowedScripts,
       server: { running, starting: isServerStarting, url: serverUrl, failure: serverFailure },

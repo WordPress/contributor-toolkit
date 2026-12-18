@@ -37,7 +37,13 @@ const START_GRACE_MS = 20000;
 /**
  * What a row is in the middle of, from the flags its page is drawn from.
  * `loading` is a status not yet read, which is waited for; `held` is what
- * nothing may start under; `busy` is work that ends by itself.
+ * nothing may start under; `busy` is work that ends by itself; `asking` is
+ * a dialog of the page's that waits for the person.
+ *
+ * The questions are the confirm dialog, the one an update opens over edits
+ * in the tree, and a patch or pull request's preview. A yes puts the confirm
+ * dialog away before what it started has ended, so that work is counted by
+ * its own flag: a discard, the save before an update, a ticket's delete.
  *
  * @param {Object}  flags
  * @param {boolean} flags.statusLoading
@@ -50,13 +56,20 @@ const START_GRACE_MS = 20000;
  * @param {boolean} flags.installing
  * @param {boolean} flags.building
  * @param {boolean} flags.ticketSaving
- * @return {{loading: boolean, held: boolean, busy: boolean}}
+ * @param {boolean} flags.discarding
+ * @param {boolean} flags.dirtySaving
+ * @param {?string} flags.deletingBranch
+ * @param {boolean} flags.confirmOpen
+ * @param {boolean} flags.dirtyModalOpen
+ * @param {boolean} flags.previewOpen
+ * @return {{loading: boolean, held: boolean, busy: boolean, asking: boolean}}
  */
-function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving }) {
+function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen, dirtyModalOpen, previewOpen }) {
 	return {
 		loading: Boolean(statusLoading),
 		held: Boolean(isPending || isDeleting || isUpdating || (setupChainState && setupChainState !== 'idle')),
-		busy: Boolean(terminalRunning || isApplying || isUpdating || installing || building || ticketSaving)
+		busy: Boolean(terminalRunning || isApplying || isUpdating || installing || building || ticketSaving || discarding || dirtySaving || deletingBranch),
+		asking: Boolean(confirmOpen || dirtyModalOpen || previewOpen)
 	};
 }
 
@@ -300,8 +313,9 @@ function scriptRefusal(script, allowed) {
 // or stay disabled; a tool is told.
 //
 // A question the page is asking is held too. What it would do when answered,
-// a discard or a delete, was decided for the site as it was when asked: a
-// switch made under it would have the answer discard another ticket's work.
+// a discard, a delete or a checkout, was decided for the site as it was when
+// asked: a switch made under it would have the answer discard another
+// ticket's work. The files an update's question lists are that ticket's.
 function busyRefusal(snapshot) {
 	const held = heldBy(snapshot);
 	if (held) return held;

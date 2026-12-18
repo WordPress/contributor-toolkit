@@ -201,8 +201,11 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
     const impact = planWatchImpact({ needsInstall: false, watcherActive: watchOccupiesBuild(watchStateRef.current), watchRebuildsOnStart, wholeTree: true });
     setUpdateBuildBy(impact.buildBy);
     setUpdateWaitingOnWatch(false);
-    if (impact.pauseWatcher) await pauseWatcher();
+    // The terminal is taken before the watch is waited for, as an apply
+    // takes it: the question about the tree's edits has just been put away,
+    // and a switch started in that wait would be reset by this update.
     markTerminalRunning(true);
+    if (impact.pauseWatcher) await pauseWatcher();
     terminalKillRef.current = () => { killCurrent().catch(() => {}); };
     setUpdateLockfileChanged(false);
     setLastUpdateSummary(null);
