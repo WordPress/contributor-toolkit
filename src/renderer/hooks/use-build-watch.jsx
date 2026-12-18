@@ -171,8 +171,10 @@ export function useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, kil
         if (watchActivityRef.current.isCompiling(now)) setWatchCompiling(true);
         if (readiness.feed(chunk) && watchStateRef.current === 'building') {
           markBuildInterrupted(false);
-          // main.js cleared a failed build's record on this same line (#721);
-          // the page reads it from the status.
+          // Reloaded so `hasBuilt` follows the build/ the watch has just
+          // written. main.js also cleared a failed build's record on this same
+          // line (#721), but only the setup checklist shows that flag, and it
+          // is hidden by the time a watch runs; a server start reads it fresh.
           loadStatus().catch(() => {});
           markWatchState('watching');
           settleWatchWaiters(true);
