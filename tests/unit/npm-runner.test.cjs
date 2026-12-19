@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 
 const {
 	isEngineMismatch,
@@ -8,6 +9,7 @@ const {
 	buildChildEnv,
 	RELAXED_ENGINES_ENV
 } = require('../../src/npm-runner.js');
+const { resolveGitBinary, buildGitEnv } = require('../../src/git-binary.cjs');
 
 // A run that failed on its own with an engines complaint — the one case that
 // earns a retry. Individual tests override single fields from here.
@@ -108,19 +110,56 @@ test('buildChildEnv points child processes at Electron\'s Node', () => {
 		shimDir: '/shims',
 		baseEnv: { PATH: '/usr/bin', HOME: '/home/test' },
 		platform: 'darwin',
-		execPath: '/Applications/App.app/Contents/MacOS/App'
+		execPath: '/Applications/App.app/Contents/MacOS/App',
+		gitBinaryDir: '/App/git/bin'
 	});
 
 	assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
 	assert.equal(env.NODE, '/Applications/App.app/Contents/MacOS/App');
 	assert.equal(env.NODE_ENV, 'development');
 	assert.equal(env.npm_config_production, 'false');
-	// The shim must come first, or the system node (if any) wins.
-	assert.equal(env.PATH, '/shims:/usr/bin');
+	// The shim must come first, or the system node (if any) wins; the bundled
+	// Git next, or the host's /usr/bin/git does (#759).
+	assert.equal(env.PATH, '/shims:/App/git/bin:/usr/bin');
 	// Unrelated variables are preserved.
 	assert.equal(env.HOME, '/home/test');
 	// Engine checks are left alone unless explicitly relaxed.
 	assert.equal(env.npm_config_engine_strict, undefined);
+});
+
+// #759: a lifecycle script that runs `git` by name (Gutenberg's icons build
+// does, during `npm install`) gets whichever comes first on this PATH. Left to
+// the host, that is Apple's /usr/bin/git stub on a Mac without the Command Line
+// Tools, and nothing at all on Windows without Git for Windows. Not injected
+// here: the directory has to be the one the app's own binary is in, on the
+// platform running the suite. npm-runner.integration.test.cjs starts it from a
+// child, by name.
+test('buildChildEnv puts the bundled Git on PATH ahead of the host\'s', () => {
+	const env = buildChildEnv({
+		shimDir: '/shims',
+		baseEnv: { PATH: ['/usr/bin', '/bin'].join(path.delimiter) }
+	});
+	const entries = env.PATH.split(path.delimiter);
+	assert.deepEqual(entries, ['/shims', path.dirname(resolveGitBinary()), '/usr/bin', '/bin']);
+	assert.ok(entries[1].includes(path.join('node_modules', 'dugite', 'git')), `${entries[1]} is not the bundled Git`);
+
+	// A host with no PATH of its own still gets both.
+	const bare = buildChildEnv({ shimDir: '/shims', baseEnv: {}, platform: 'linux', gitBinaryDir: '/App/git/bin' });
+	assert.equal(bare.PATH, '/shims:/App/git/bin');
+});
+
+// #759, the other half: the directory, and none of the environment the app's
+// own Git calls get. That environment would reach npm, node-gyp, the build and
+// Playground: LC_ALL=C, the GIT_CONFIG_* switches, GIT_EXEC_PATH and, on
+// Linux, PREFIX, which npm reads as its global prefix. The keys are read from
+// buildGitEnv itself, so one it gains later is covered too. PATH is left out:
+// the child's is checked above, and dugite changes it on Windows.
+test('buildChildEnv carries none of the bundled Git\'s own environment', () => {
+	const baseEnv = { PATH: ['/usr/bin', '/bin'].join(path.delimiter), HOME: '/home/test' };
+	const gitOnly = Object.keys(buildGitEnv({ baseEnv })).filter((key) => !(key in baseEnv) && key.toUpperCase() !== 'PATH');
+	assert.ok(gitOnly.includes('GIT_EXEC_PATH'), `buildGitEnv no longer sets GIT_EXEC_PATH: ${gitOnly.join(', ')}`);
+	const env = buildChildEnv({ shimDir: '/shims', baseEnv });
+	for (const key of gitOnly) assert.equal(env[key], undefined, `${key} reached the child`);
 });
 
 test('buildChildEnv sets both PATH casings and PATHEXT on Windows only', () => {
@@ -128,10 +167,11 @@ test('buildChildEnv sets both PATH casings and PATHEXT on Windows only', () => {
 		shimDir: 'C:\\shims',
 		baseEnv: { PATH: 'C:\\Windows' },
 		platform: 'win32',
-		execPath: 'C:\\App\\App.exe'
+		execPath: 'C:\\App\\App.exe',
+		gitBinaryDir: 'C:\\App\\git\\cmd'
 	});
-	assert.equal(win.PATH, 'C:\\shims;C:\\Windows');
-	assert.equal(win.Path, 'C:\\shims;C:\\Windows');
+	assert.equal(win.PATH, 'C:\\shims;C:\\App\\git\\cmd;C:\\Windows');
+	assert.equal(win.Path, 'C:\\shims;C:\\App\\git\\cmd;C:\\Windows');
 	assert.match(win.PATHEXT, /\.CMD;/);
 	assert.match(win.PATHEXT, /\.BAT;/);
 
@@ -254,10 +294,11 @@ test('buildChildEnv applies extraEnv last so the retry can relax engines', () =>
 		baseEnv: { PATH: '/usr/bin' },
 		platform: 'darwin',
 		execPath: '/opt/app',
+		gitBinaryDir: '/App/git/bin',
 		extraEnv: RELAXED_ENGINES_ENV
 	});
 	assert.equal(env.npm_config_engine_strict, 'false');
 	// Relaxing engines must not disturb the rest of the environment.
 	assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
-	assert.equal(env.PATH, '/shims:/usr/bin');
+	assert.equal(env.PATH, '/shims:/App/git/bin:/usr/bin');
 });

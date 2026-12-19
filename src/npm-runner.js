@@ -1,6 +1,9 @@
 // Helpers for spawning npm on Electron's bundled Node runtime.
 // Deliberately free of Electron imports so it can be unit-tested.
 
+const path = require('path');
+const { resolveGitBinary } = require('./git-binary.cjs');
+
 const WINDOWS_PATHEXT = [
 	'.COM', '.EXE', '.BAT', '.CMD', '.VBS', '.VBE', '.JS', '.JSE', '.WSF', '.WSH', '.MSC'
 ].join(';');
@@ -67,12 +70,37 @@ function shouldRetryWithRelaxedEngines({ code, signal, sawEngineMismatch, alread
 // Node process via NODE_OPTIONS to rewrite those spawns. See win-spawn-patch.js.
 // Electron only honours NODE_OPTIONS when ELECTRON_RUN_AS_NODE is set, which it
 // is just below.
+//
+// The bundled Git's directory goes on PATH as well, after the shims and before
+// the host's PATH (#759). Lifecycle scripts run `git` by name: Gutenberg's
+// @wordpress/icons build calls `git ls-files` and `git clean` during
+// `npm install`. On a Mac without the Command Line Tools the host's
+// /usr/bin/git is Apple's stub, which fails and asks to install them, and on
+// Windows without Git for Windows there is none, so the bundled one has to be
+// found first. The directory is the one the app's own binary is in
+// (git-binary.cjs): `bin` on macOS and Linux, and on Windows `cmd`, the folder
+// Git for Windows itself puts on PATH. Only the directory, not buildGitEnv's
+// environment: that would reach every descendant, and its locale, its config
+// switches and, on Linux, PREFIX (which npm reads as its global prefix) are not
+// the build's to change. Started bare, the binary runs every builtin, which is
+// all the build calls, but on macOS and Linux it finds none of its helpers (its
+// exec path reads `//libexec/git-core`), so anything that reaches the remote
+// fails, where a working host Git would not have. That is more than a fetch:
+// sites are `--filter=blob:none` clones (git-clone.cjs), so `git log -p`,
+// `git show <rev>:<path>`, `git diff <rev>` or `git blame` over history outside
+// the checkout has Git fetch the missing blobs first. Nothing in
+// wordpress-develop's or Gutenberg's install or build does either today, and
+// neither lockfile has a git dependency, which npm itself would fetch with the
+// `git` it finds on this PATH. A script or dependency that ever needs one of
+// these needs a POSIX `git` shim in the shim directory that sets GIT_EXEC_PATH
+// for that one process.
 function buildChildEnv({
 	shimDir,
 	extraEnv = {},
 	baseEnv = process.env,
 	platform = process.platform,
 	execPath = process.execPath,
+	gitBinaryDir = path.dirname(resolveGitBinary()),
 	spawnPatchPath = null,
 	npmCliPath = null,
 	npxCliPath = null,
@@ -83,7 +111,8 @@ function buildChildEnv({
 	const basePath = isWindows
 		? (baseEnv.Path || baseEnv.PATH || '')
 		: (baseEnv.PATH || '');
-	const joinedPath = basePath ? `${shimDir}${separator}${basePath}` : String(shimDir);
+	const ownPath = `${shimDir}${separator}${gitBinaryDir}`;
+	const joinedPath = basePath ? `${ownPath}${separator}${basePath}` : ownPath;
 	const env = {
 		...baseEnv,
 		ELECTRON_RUN_AS_NODE: '1',
