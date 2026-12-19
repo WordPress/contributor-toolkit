@@ -200,7 +200,7 @@ test( 'the card links a ticket, says what Trac and GitHub say of it, and sends e
 	// shows the rest of what Trac knows about it (#746), opened in the
 	// browser like every other way out.
 	await expect( card.getByText( /^Reading the ticket on Trac\? WP Trac Triager, a Chrome extension,/ ) ).toBeVisible();
-	await button( 'Get WP Trac Triager' ).click();
+	await ui.tracTriagerButton( card ).click();
 	await expect.poll( async () => ( await outside.asked() ).opened ).toHaveLength( 6 );
 	expect( ( await outside.asked() ).opened[ 5 ] ).toBe( 'https://chromewebstore.google.com/detail/wp-trac-triager/fhlhkchpljijkhhmichmfdhedangngol' );
 } );

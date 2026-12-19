@@ -309,6 +309,10 @@ const openWorkItemButton = ( page, number ) => page.getByRole( 'button', { name:
 // attachments, which opens Trac's own window.
 const readTicketDetailsButton = ( page ) => page.getByRole( 'button', { name: 'Read details from Trac', exact: true } );
 
+// Under a linked Trac ticket: opens WP Trac Triager's Chrome Web Store page in
+// the browser (#746). A GitHub issue's card has none.
+const tracTriagerButton = ( page ) => page.getByRole( 'button', { name: 'Get WP Trac Triager', exact: true } );
+
 // On each pull request and each attachment of the linked ticket: reads that
 // patch before it is applied. Every row's button has this one name.
 const readPatchButton = ( page ) => page.getByRole( 'button', { name: 'Apply…', exact: true } );
@@ -573,6 +577,7 @@ module.exports = {
 	workItemHeading,
 	workItemCard,
 	readTicketDetailsButton,
+	tracTriagerButton,
 	readPatchButton,
 	listGroupToggle,
 	openWorkItemButton,
