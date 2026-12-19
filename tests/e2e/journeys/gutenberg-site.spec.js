@@ -12,6 +12,7 @@
 const { test, expect } = require( '../helpers/app.cjs' );
 const ui = require( '../helpers/ui.cjs' );
 const { makeSite, branches, addPullRequestToOrigin, currentBranch, read, write, LOGIN } = require( '../helpers/git-site.cjs' );
+const { gitOk } = require( '../../unit/helpers/git.cjs' );
 
 const PR = 7;
 const PR_CONTENT = '<?php // pull request 7\n';
@@ -111,6 +112,17 @@ test( 'a Gutenberg site is tagged, works on a GitHub issue under issue/, and tur
 	await ui.linkIssueButton( page ).click();
 	await expect( ui.workItemNumber( page, 70001 ) ).toBeVisible( { timeout: 30_000 } );
 	expect( await checksOf( 70001 ) ).toBe( checkedBefore );
+	await ui.unlinkButton( page ).click();
+	await expect( ui.issueField( page ) ).toBeVisible( { timeout: 30_000 } );
+
+	// INVARIANT — a branch deleted outside the app waives nothing. The list the
+	// panel read when 70001 was unlinked still has it, but the link would make
+	// the branch again, so GitHub is asked first (#747).
+	gitOk( [ 'branch', '-D', 'issue/70001' ], site.dir );
+	await field.fill( '70001' );
+	await ui.linkIssueButton( page ).click();
+	await expect( ui.workItemNumber( page, 70001 ) ).toBeVisible( { timeout: 30_000 } );
+	expect( await checksOf( 70001 ) ).toBe( checkedBefore + 1 );
 	await ui.unlinkButton( page ).click();
 	await expect( ui.issueField( page ) ).toBeVisible( { timeout: 30_000 } );
 
