@@ -2,7 +2,7 @@ import { Fragment, useId } from 'react';
 import { __ } from '@wordpress/i18n';
 import { Icon, chevronDown, chevronRight, update } from '@wordpress/icons';
 import { Badge, Button, Card, Collapsible, IconButton, InputControl, Link, Notice, Spinner, Stack, Text, VisuallyHidden } from '@wordpress/ui';
-import { attachmentGroups, attachmentRows, attachmentsStatus, pullRequestGroups, pullRequestRows, pullRequestsStatus, ticketCardWords, ticketFacts, ticketHeading, tracReadAt } from '../ticket-card.cjs';
+import { attachmentGroups, attachmentRows, attachmentsStatus, pullRequestGroups, pullRequestRows, pullRequestsStatus, ticketCardWords, ticketFacts, ticketHeading, tracReadAt, tracTriagerTip } from '../ticket-card.cjs';
 import { ReasonedUiButton } from './reasoned-button.jsx';
 
 // The way to a page outside the app, drawn as a link. It is a button: the
@@ -299,6 +299,7 @@ export function TicketCard({ cue, provider, ticketId, ticketUrl, onOpen, link, u
   const facts = details ? ticketFacts(details.info) : null;
   const heading = ticketHeading({ ticketId, facts });
   const readAt = details ? tracReadAt({ checkedAt: details.readAt }) : '';
+  const triager = tracTriagerTip(provider);
   return (
     <Card.Root {...cue} className={cardClass} render={<section aria-labelledby={titleId} />}>
       <Card.Header>
@@ -366,6 +367,18 @@ export function TicketCard({ cue, provider, ticketId, ticketUrl, onOpen, link, u
           ) : null}
           {feedback}
           {changesNote}
+          {triager ? (
+            // Last in the ticket's part of the card: a way to read more of
+            // the ticket, and never in front of what the site's own state
+            // asks of the contributor above it. The sentence and its link
+            // are set apart by the row, as the empty card's footer is.
+            <Stack direction="row" gap="xs" wrap="wrap">
+              <Text variant="body-sm" className="muted-label">{triager.text}</Text>
+              <Text variant="body-sm">
+                <OutLink url={triager.url} onOpen={onOpen}>{triager.linkText}</OutLink>
+              </Text>
+            </Stack>
+          ) : null}
         </Stack>
 
         <hr className="card-divider" />

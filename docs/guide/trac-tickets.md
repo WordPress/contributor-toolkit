@@ -51,6 +51,12 @@ The app keeps what it read. Quit and reopen it, and the details are still there,
 
 This reads the same embedded Trac window the attachment list uses, so it costs the same single human check — see [Trac attachments](#trac-attachments) below. Clearing that check once serves both.
 
+## Reading the ticket on Trac
+
+The panel shows where the ticket stands now, not how it got there. That history is on the ticket's page on Trac, spread through its comments: when a keyword such as `needs-testing` was added or removed, how often the milestone was moved, who maintains the component, and which comments come from committers, whose say usually decides what happens next.
+
+[WP Trac Triager](https://chromewebstore.google.com/detail/wp-trac-triager/fhlhkchpljijkhhmichmfdhedangngol), a Chrome extension by JuanMa Garrido, gathers all of that into a sidebar on every Trac ticket page and puts a role badge on each commenter. Under a linked ticket the panel links to it as **Get WP Trac Triager**, which opens its Chrome Web Store page in your browser. It installs in Chrome and in other browsers that take extensions from the Chrome Web Store. It is not part of this app, and the app works the same without it.
+
 ## Unsubmitted work
 
 When the linked ticket has changes you have not submitted anywhere, the panel says so in a notice, *1 unsubmitted change for ticket #29798*, with **Review and submit** and **Discard changes** buttons.

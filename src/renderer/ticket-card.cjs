@@ -49,6 +49,34 @@ function ticketCardWords(provider) {
 	};
 }
 
+// The extension's listing on the Chrome Web Store (#746), as the issue gives it.
+const TRAC_TRIAGER_NAME = 'WP Trac Triager';
+const TRAC_TRIAGER_URL = 'https://chromewebstore.google.com/detail/wp-trac-triager/fhlhkchpljijkhhmichmfdhedangngol';
+
+/**
+ * The pointer to WP Trac Triager under a linked Trac ticket (#746). What the
+ * card reads from Trac is the ticket's facts as they are now; how its
+ * keywords and milestone got there, who maintains its component and which
+ * comments are a committer's are on the ticket's page, and that extension
+ * puts them beside it. A GitHub issue has none of that, so it gets nothing.
+ *
+ * @param {string} provider 'trac' or 'github-issue'.
+ * @return {?{text: string, linkText: string, url: string}} Null on a GitHub issue.
+ */
+function tracTriagerTip(provider) {
+	if (provider === 'github-issue') return null;
+	return {
+		text: sprintf(
+			// translators: %s: the name of a browser extension, WP Trac Triager; leave it as it is.
+			__('Reading the ticket on Trac? %s, a Chrome extension, shows how its keywords and milestone changed, who maintains its component, and which comments come from committers.'),
+			TRAC_TRIAGER_NAME
+		),
+		// translators: %s: the name of a browser extension, WP Trac Triager; leave it as it is.
+		linkText: sprintf(__('Get %s'), TRAC_TRIAGER_NAME),
+		url: TRAC_TRIAGER_URL
+	};
+}
+
 /**
  * What Trac said of the ticket, as the card shows it under the ticket's
  * title: its status as a badge, and its facts as labelled rows, one per fact,
@@ -401,4 +429,4 @@ function attachmentsStatus({ result = null, loading = false, count = 0 } = {}) {
 	};
 }
 
-module.exports = { ticketCardWords, ticketFacts, ticketHeading, pullRequestState, pullRequestRows, pullRequestGroups, pullRequestsStatus, attachmentRows, attachmentGroups, attachmentsStatus, tracReadAt, tracReadToShow };
+module.exports = { ticketCardWords, tracTriagerTip, TRAC_TRIAGER_URL, ticketFacts, ticketHeading, pullRequestState, pullRequestRows, pullRequestGroups, pullRequestsStatus, attachmentRows, attachmentGroups, attachmentsStatus, tracReadAt, tracReadToShow };
