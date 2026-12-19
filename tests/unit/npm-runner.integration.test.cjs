@@ -3,7 +3,8 @@
 // gets is whichever comes first on the PATH buildChildEnv builds.
 // npm-runner.test.cjs checks that string; this checks that the directory it
 // names holds a Git that runs when started by name, with none of the
-// environment git-binary.cjs gives the app's own calls.
+// environment git-binary.cjs gives the app's own calls; npm-runner.test.cjs
+// checks that none of that environment reaches the child.
 //
 // The host's PATH here is one directory with a `git` in it that fails, standing
 // in for Apple's /usr/bin/git stub on a Mac without the Command Line Tools. On

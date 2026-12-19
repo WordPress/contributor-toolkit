@@ -9,7 +9,7 @@ const {
 	buildChildEnv,
 	RELAXED_ENGINES_ENV
 } = require('../../src/npm-runner.js');
-const { resolveGitBinary } = require('../../src/git-binary.cjs');
+const { resolveGitBinary, buildGitEnv } = require('../../src/git-binary.cjs');
 
 // A run that failed on its own with an engines complaint — the one case that
 // earns a retry. Individual tests override single fields from here.
@@ -146,6 +146,20 @@ test('buildChildEnv puts the bundled Git on PATH ahead of the host\'s', () => {
 	// A host with no PATH of its own still gets both.
 	const bare = buildChildEnv({ shimDir: '/shims', baseEnv: {}, platform: 'linux', gitBinaryDir: '/App/git/bin' });
 	assert.equal(bare.PATH, '/shims:/App/git/bin');
+});
+
+// #759, the other half: the directory, and none of the environment the app's
+// own Git calls get. That environment would reach npm, node-gyp, the build and
+// Playground: LC_ALL=C, the GIT_CONFIG_* switches, GIT_EXEC_PATH and, on
+// Linux, PREFIX, which npm reads as its global prefix. The keys are read from
+// buildGitEnv itself, so one it gains later is covered too. PATH is left out:
+// the child's is checked above, and dugite changes it on Windows.
+test('buildChildEnv carries none of the bundled Git\'s own environment', () => {
+	const baseEnv = { PATH: ['/usr/bin', '/bin'].join(path.delimiter), HOME: '/home/test' };
+	const gitOnly = Object.keys(buildGitEnv({ baseEnv })).filter((key) => !(key in baseEnv) && key.toUpperCase() !== 'PATH');
+	assert.ok(gitOnly.includes('GIT_EXEC_PATH'), `buildGitEnv no longer sets GIT_EXEC_PATH: ${gitOnly.join(', ')}`);
+	const env = buildChildEnv({ shimDir: '/shims', baseEnv });
+	for (const key of gitOnly) assert.equal(env[key], undefined, `${key} reached the child`);
 });
 
 test('buildChildEnv sets both PATH casings and PATHEXT on Windows only', () => {

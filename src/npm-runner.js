@@ -89,9 +89,11 @@ function shouldRetryWithRelaxedEngines({ code, signal, sawEngineMismatch, alread
 // sites are `--filter=blob:none` clones (git-clone.cjs), so `git log -p`,
 // `git show <rev>:<path>`, `git diff <rev>` or `git blame` over history outside
 // the checkout has Git fetch the missing blobs first. Nothing in
-// wordpress-develop's or Gutenberg's install or build does either today; a
-// script that ever does needs a POSIX `git` shim in the shim directory that
-// sets GIT_EXEC_PATH for that one process.
+// wordpress-develop's or Gutenberg's install or build does either today, and
+// neither lockfile has a git dependency, which npm itself would fetch with the
+// `git` it finds on this PATH. A script or dependency that ever needs one of
+// these needs a POSIX `git` shim in the shim directory that sets GIT_EXEC_PATH
+// for that one process.
 function buildChildEnv({
 	shimDir,
 	extraEnv = {},
