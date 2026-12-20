@@ -201,3 +201,14 @@ test('the section of a stopped server shows nothing, which is drawn as offline',
 	assert.deepEqual(serverSection(), { state: 'offline', links: [], menuLinks: [], credentials: null, text: '' });
 	assert.deepEqual(serverSection({ running: true }), { state: 'offline', links: [], menuLinks: [], credentials: null, text: '' });
 });
+
+test('an apply holds both starts even before its build, while stop and cancel stay available (#820)', () => {
+	for (const watchState of ['idle', 'paused', 'exited']) {
+		const building = buildHoldsStarts({ isApplying: true, watchState });
+		assert.equal(serverProcess({ building }).disabled, true);
+		assert.equal(watchProcess({ building, state: watchState }).disabled, true);
+		assert.equal(serverProcess({ building, active: true }).disabled, false);
+		assert.equal(serverProcess({ building, starting: true }).disabled, false);
+	}
+	assert.equal(buildHoldsStarts({ isApplying: false }), false);
+});

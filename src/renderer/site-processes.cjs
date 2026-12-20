@@ -131,6 +131,10 @@ function watchProcess({ state = 'idle', compiling = false, exitCode = null, exit
 }
 
 /**
+ * An apply reserves both starts through checkout, install and rebuild (#820).
+ * A watch started before the apply's build can write to build/ alongside it.
+ * The apply stays busy even between npm steps and releases on every exit.
+ *
  * Whether a build running now holds the server's start and the watch's
  * (#503): it is writing build/, so a server would serve it half written and a
  * watch would run over it. The watch's own first build is the exception. A
@@ -143,12 +147,13 @@ function watchProcess({ state = 'idle', compiling = false, exitCode = null, exit
  *
  * @param {Object}  root0
  * @param {boolean} [root0.building]       npm run build is running.
+ * @param {boolean} [root0.isApplying]     A patch or PR is being applied.
  * @param {boolean} [root0.watchOwnsBuild] that build is the watch's own first one.
  * @param {string}  [root0.watchState]     'idle', 'building', 'watching', 'paused' or 'exited'.
  * @return {boolean}
  */
-function buildHoldsStarts({ building = false, watchOwnsBuild = false, watchState = 'idle' } = {}) {
-	return building && !(watchOwnsBuild && watchState === 'building');
+function buildHoldsStarts({ building = false, isApplying = false, watchOwnsBuild = false, watchState = 'idle' } = {}) {
+	return isApplying || (building && !(watchOwnsBuild && watchState === 'building'));
 }
 
 /**
