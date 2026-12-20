@@ -39,14 +39,15 @@ On Windows the entry starts `toolkit.cmd` through `cmd /d`, since a batch file c
 
 From the Linux AppImage, the server can only start while the app is open: with the app closed, the AI app reports that the server failed to start. Open the app, then restart the server from the AI app's settings.
 
-Each command is a tool: `list_sites`, `read_debug_log`, `read_mail`, `create_site`, `link_ticket`, `unlink_ticket`, `apply_latest_patch`, `checkout_pr`, `leave_pr`, `update_trunk`, `npm_install`, `run_script`, `start_server` and `stop_server`. They do what the commands below do and nothing more, and the switch below governs them the same way. Two things differ from the command:
+Each command is a tool: `list_sites`, `read_debug_log`, `read_mail`, `create_site`, `link_ticket`, `unlink_ticket`, `apply_latest_patch`, `checkout_pr`, `leave_pr`, `update_trunk`, `npm_install`, `run_script`, `start_server` and `stop_server`. They do what the commands below do and nothing more, and the switch below governs them the same way. Three things differ from the command:
 
 - **The site is always named**, by its path or its name. A command left without one means the folder it was run in, and an AI app runs the server in a folder of its own choosing.
 - **A refusal is an answer, not an error.** The tool answers with the app's sentence and its code, from [When the app refuses](#when-the-app-refuses), so the model can tell you what to do.
+- **A tool waits for under a minute.** The command waits until what it asked for has ended; an AI app gives up on a call much sooner, Claude Desktop after about a minute, and then tells the model the call failed while the app carries on. So a tool that is still waiting after 45 seconds answers `still-running` instead, saying what is still going on: a site being set up, a build, or a pull request's preview waiting for you to check it out or close it. The app finishes it in its window, and the model checks how it ended with `list_sites`, or asks you.
 
 The server reads where the app is from the `toolkit` file at every call, so it keeps working when you quit and reopen the app. Run from source with `npm start` on Windows, it cannot: restart the server from the AI app after restarting the toolkit.
 
-A call waits until what it asked for has ended, as the command does. Creating a site takes many minutes, and an app that gives up on a call sooner says the call failed while the site goes on being made: check the window, or ask the model to list the sites.
+A pull request is still yours to confirm, in the window, as it is for the command: `checkout_pr` opens its preview and answers `still-running` if you have not decided within the wait. Pressing the preview's button after that still checks the pull request out; the model learns it from `list_sites`.
 
 ## Letting a tool change your sites
 

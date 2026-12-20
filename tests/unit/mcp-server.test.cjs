@@ -25,6 +25,9 @@ function session({ send = async () => ({ ok: true, result: {} }), target = TARGE
 	const out = [];
 	const sent = [];
 	const ticks = [];
+	// The end of each call's wait, fired by hand: a test says when the wait
+	// runs out instead of waiting for it.
+	const waits = [];
 	const done = serve({
 		target,
 		input,
@@ -37,6 +40,7 @@ function session({ send = async () => ({ ok: true, result: {} }), target = TARGE
 		now: Date.now,
 		readFile: () => '',
 		every: (fn) => { ticks.push(fn); return () => { ticks.splice(ticks.indexOf(fn), 1); }; },
+		after: (fn) => { waits.push(fn); return () => { waits.splice(waits.indexOf(fn), 1); }; },
 		...extra
 	});
 	const message = (m) => input.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
@@ -53,7 +57,7 @@ function session({ send = async () => ({ ok: true, result: {} }), target = TARGE
 		return answerTo(id);
 	};
 	const end = async () => { input.end(); await done; };
-	return { input, out, sent, ticks, message, answerTo, call, end };
+	return { input, out, sent, ticks, waits, message, answerTo, call, end };
 }
 
 const cliRequest = (argv) => requestFor(parseArgs(argv), '/elsewhere');
@@ -255,6 +259,50 @@ test('a call that waits tells a client that asked about it, and stops telling on
 	assert.equal(quiet.ticks.length, 0);
 	await s.end();
 	await quiet.end();
+});
+
+test('a call the app has not answered by the end of the wait is answered still-running, and the app\'s later answer is not sent', async () => {
+	let finish;
+	const s = session({ send: () => new Promise((resolve) => { finish = resolve; }) });
+	s.message({ id: 20, method: 'tools/call', params: { name: 'checkout_pr', arguments: { number: 16962, site: SITE_PATH }, _meta: { progressToken: 'w' } } });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(s.waits.length, 1);
+	s.waits.at(0)();
+	const early = await s.answerTo(20);
+	assert.equal(early.result.isError, undefined);
+	assert.equal(early.result.structuredContent.code, 'still-running');
+	assert.match(early.result.content[0].text, /preview is open in the app's window.*list_sites.*\(still-running\)$/s);
+	// Answered is finished: no more progress for it.
+	assert.equal(s.ticks.length, 0);
+
+	// The person confirms later; the app's answer reaches nobody.
+	finish({ ok: true, result: { pullRequest: 16962, checkedOut: true } });
+	for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
+	s.message({ id: 21, method: 'ping' });
+	await s.answerTo(21);
+	assert.equal(s.out.filter((m) => m.id === 20).length, 1);
+	assert.equal(s.waits.length, 0);
+	await s.end();
+});
+
+test('each kind of wait says what is still going on, and an answer in time stops the wait', async () => {
+	const held = session({ send: () => new Promise(() => {}) });
+	const said = {};
+	for (const [id, name, args] of [[30, 'create_site', { name: 'x' }], [31, 'run_script', { script: 'build', site: SITE_PATH }], [32, 'apply_latest_patch', { site: SITE_PATH }]]) {
+		held.message({ id, method: 'tools/call', params: { name, arguments: args } });
+		await new Promise((resolve) => setImmediate(resolve));
+		held.waits.at(-1)();
+		said[name] = (await held.answerTo(id)).result.content[0].text;
+	}
+	assert.match(said.create_site, /still being set up.*Do not create it again/s);
+	assert.match(said.run_script, /still running in the app's window/);
+	assert.match(said.apply_latest_patch, /preview is open.*Trac attachment/s);
+	held.input.end();
+
+	const quick = session();
+	await quick.call(33, 'list_sites', {});
+	assert.equal(quick.waits.length, 0);
+	await quick.end();
 });
 
 test('a call the client cancelled gets no answer, and a cancel for nothing pending changes nothing', async () => {

@@ -43,7 +43,7 @@ const INSTRUCTIONS = [
 	'Tools for the WordPress Contributor Toolkit, the desktop app that runs a local wordpress-develop or Gutenberg checkout with its own Git, Node and PHP.',
 	'Call list_sites first: every other tool names its site by the path or the name that list_sites answers.',
 	'Reading the sites and a site\'s debug.log always works. Everything else needs "Let tools on this computer change my sites", in the app\'s Settings, Tools; until the person turns it on, those tools answer tools-not-allowed. Tell the person that rather than trying another way.',
-	'A tool waits until what it asked for has ended. Creating a site, an update or a build takes minutes.',
+	'A tool waits for what it asked for to end, for under a minute. Creating a site, an update, a build or a pull request the person has to confirm can take longer: then the tool answers still-running while the app carries on in its window. Check with list_sites, or ask the person, before calling it again.',
 	'Some changes are confirmed by the person in the app\'s window, and a tool is answered busy while the window is asking them something. Both are the person\'s decision: do not retry in a loop.'
 ].join(' ');
 
@@ -55,6 +55,26 @@ const RPC = { PARSE: -32700, INVALID_REQUEST: -32600, METHOD_NOT_FOUND: -32601, 
 // hear. A create or a build is minutes, and a client that hears nothing may
 // take the call for dead.
 const PROGRESS_MS = 15000;
+
+// How long a call waits for the app before answering that it is still
+// running. Clients give up on a call by themselves, Claude Desktop after
+// about a minute, and one that gives up tells the model the call failed
+// while the app carries on: a site being made, a pull request the person
+// has not confirmed yet. Answering first, under that minute, tells the model
+// the truth instead. The request to the app is left open, so the app ends
+// what it started, and its answer is not sent: the model was already told.
+const WAIT_MS = 45000;
+
+// What the model is told when the wait runs out, by command. A pull request
+// waits on the person, a create on its setup; anything else is a build, an
+// install or an update running in the window.
+const STILL_RUNNING_DEFAULT = 'This is still running in the app\'s window, and the app will finish it. Call list_sites, or ask the person, to see how it ended. Calling this again before it has ended would be answered busy.';
+const PREVIEW_WAITING = 'The pull request\'s preview is open in the app\'s window, waiting for the person to check it out or close it. Ask them, then call list_sites to see whether it was checked out. Calling this again while they decide would be answered busy.';
+const STILL_RUNNING = {
+	create: 'The site is still being set up in the app\'s window, and the app will finish it. Call list_sites in a minute or two: it is ready once its setup is no longer listed as not finished. Do not create it again.',
+	'pr checkout': PREVIEW_WAITING,
+	'patch apply': `${PREVIEW_WAITING} If the latest patch was a Trac attachment, not a pull request, it is being applied, and list_sites shows it once it has been.`
+};
 
 const SITE_PROPERTY = {
 	type: 'string',
@@ -315,9 +335,11 @@ function negotiate(requested) {
  * @param {Function} [root0.sleep]
  * @param {Function} [root0.now]
  * @param {Function} [root0.every]    `setInterval`, replaced in tests; answers a function that stops it.
+ * @param {Function} [root0.after]    `setTimeout`, replaced in tests; answers a function that stops it.
+ * @param {number}   [root0.waitMs]   How long a call waits for the app before answering still-running.
  * @return {Promise<void>}
  */
-function serve({ target, input, write, err = () => {}, send = ask, launch = launchApp, readFile = (file) => fs.readFileSync(file, 'utf8'), sleep, now, every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); } }) {
+function serve({ target, input, write, err = () => {}, send = ask, launch = launchApp, readFile = (file) => fs.readFileSync(file, 'utf8'), sleep, now, every = (fn, ms) => { const id = setInterval(fn, ms); return () => clearInterval(id); }, after = (fn, ms) => { const id = setTimeout(fn, ms); return () => clearTimeout(id); }, waitMs = WAIT_MS }) {
 	// Calls still waiting for the app, each with what stops its progress
 	// ticks, and those of them the client gave up on, whose answer is then
 	// not sent. A cancelled call is finished as far as the client is
@@ -373,13 +395,21 @@ function serve({ target, input, write, err = () => {}, send = ask, launch = laun
 			stopEvery();
 		};
 		pending.set(id, stop);
+		// Whichever comes first answers: the app, or the end of the wait.
+		// The other finds the call no longer pending and says nothing.
+		const stopWaiting = after(() => {
+			if (!pending.has(id)) return;
+			const sentence = STILL_RUNNING[command] || STILL_RUNNING_DEFAULT;
+			answer(id, { content: [text(`${sentence} (still-running)`)], structuredContent: { ok: false, code: 'still-running', error: sentence } });
+		}, waitMs);
 		try {
 			// argsFor let through no relative path, so the folder handed to
 			// requestFor to resolve them against is never read.
 			const request = requestFor(checked.args, process.cwd());
 			const result = await askOpeningTheApp(current(), request, { send, err, timeoutMs: COMMANDS[command].timeoutMs, launch, readFile, sleep, now });
-			answer(id, toolResult(command, result));
+			if (pending.has(id)) answer(id, toolResult(command, result));
 		} finally {
+			stopWaiting();
 			stop();
 		}
 	}
@@ -444,4 +474,4 @@ function serve({ target, input, write, err = () => {}, send = ask, launch = laun
 	});
 }
 
-module.exports = { TOOLS, PROTOCOL_VERSIONS, INSTRUCTIONS, toolList, inputSchema, argsFor, toolResult, serve };
+module.exports = { TOOLS, PROTOCOL_VERSIONS, INSTRUCTIONS, WAIT_MS, toolList, inputSchema, argsFor, toolResult, serve };
