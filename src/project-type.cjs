@@ -253,6 +253,74 @@ const PROJECT_TYPES = {
 	}
 };
 
+// The plugin projects share Gutenberg's GitHub workflow, not its build.
+// Keep card getters live so a locale loaded after startup is respected.
+function composerPlugin({ id, label, tag, branch, minimum, loader, watch }) {
+	const url = `https://github.com/WordPress/${id}`;
+	const { cards, patch, workItem, pr } = PROJECT_TYPES.gutenberg;
+	return {
+		id, label, tag, wizardLabel: label,
+		get description() {
+			// translators: 1: a plugin name, 2: the lowest WordPress version it supports.
+			return sprintf(__('%1$s runs as a plugin in WordPress %2$s or later. Work on GitHub issues and check out pull requests.'), label, minimum);
+		},
+		clone: { url: `${url}.git`, ref: branch },
+		defaultFolderName: `${id}-${branch}`,
+		upstream: { owner: 'WordPress', repo: id, base: branch },
+		build: {
+			composerLoader: loader,
+			builtCheckRelPath: watch ? ['build', 'modules', 'boot', 'index.min.asset.php'] : loader,
+			watch,
+			allowedScripts: watch ? ['build', 'start'] : []
+		},
+		cards: {
+			get prBlockedNote() { return cards.prBlockedNote; },
+			get prCost() { return cards.prCost; },
+			get prAfter() { return __('The pull request is reviewed and merged on GitHub.'); },
+			get signInCannot() { return cards.signInCannot; },
+			get prNotesHelp() { return cards.prNotesHelp; },
+			get prLoopBack() { return cards.prLoopBack; },
+			get prNeedsWorkItem() { return cards.prNeedsWorkItem; },
+			get prHow() {
+				return {
+					...cards.prHow,
+					// translators: %s: the plugin name.
+					summary: sprintf(__('How pull requests work in %s'), label),
+					// translators: %s: the plugin name.
+					linkLabel: sprintf(__('The %s contributing guide'), label),
+					linkUrl: `${url}/blob/${branch}/CONTRIBUTING.md`
+				};
+			},
+			sourceDir: 'includes/',
+			patchFiles: false
+		},
+		setup: {
+			// translators: %s: the plugin name.
+			get cloneLabel() { return sprintf(__('Download %s'), label); },
+			// translators: %s: the plugin name.
+			get cloneDescription() { return sprintf(__('Clone the %s repository.'), label); },
+			get installCommand() { return watch ? 'composer install + npm install' : 'composer install'; },
+			get buildCommand() { return watch ? 'npm run build' : __('Check the PHP autoloader'); },
+			get buildDescription() { return watch ? __('Build the plugin assets.') : __('Check that Composer generated the Jetpack autoloader.'); },
+			get builtDescription() { return watch ? __('Built. Run npm start to watch for edits.') : __('Ready. PHP edits take effect on the next request.'); },
+			// translators: %s: the plugin name.
+			get serverDescription() { return sprintf(__('Start WordPress with %s active.'), label); }
+		},
+		serve: { strategy: 'plugin-mount', pluginSlug: id },
+		patch, workItem: { ...workItem, browseUrl: `${url}/issues?q=is%3Aissue+is%3Aopen` }, pr
+	};
+}
+
+PROJECT_TYPES['mcp-adapter'] = composerPlugin({
+	id: 'mcp-adapter', label: 'MCP Adapter', tag: 'MCP', branch: 'trunk', minimum: '6.9',
+	loader: ['vendor', 'autoload_packages.php'], watch: null
+});
+PROJECT_TYPES.ai = composerPlugin({
+	id: 'ai', label: 'WordPress AI', tag: 'AI', branch: 'develop', minimum: '7.0.3',
+	loader: ['vendor', 'wordpress', 'abilities', 'wordpress-abilities-loader.php'],
+	watch: { script: 'start', args: [], label: 'npm start' }
+});
+
 // True only for an id the registry actually defines. Own properties only: the
 // registry is a plain object, so `'__proto__'`, `'constructor'` or `'toString'`
 // would otherwise resolve to something truthy that is not a project type.

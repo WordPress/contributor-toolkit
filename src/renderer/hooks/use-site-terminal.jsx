@@ -69,7 +69,7 @@ const helpCommand = (command) => command.padEnd(27);
 // change, it would dispose the terminal and make another, scrollback and all.
 // None of them depends on the three runners, which may change as often as
 // they like.
-export function useSiteTerminal({ allowedScripts, runInstall, runScript, killCurrent, shown }) {
+export function useSiteTerminal({ installCommand = 'npm install', buildCommand = 'npm run build', allowedScripts, runInstall, runScript, killCurrent, shown }) {
   const themeKey = useThemeKey();
   // Read through a ref by the terminal's command handlers rather than closed
   // over: the xterm instance is created by an effect that depends on
@@ -181,19 +181,19 @@ export function useSiteTerminal({ allowedScripts, runInstall, runScript, killCur
     // translators: %s: the command help, padded with spaces so that this text lines up with the lines below it.
     writeToTerminal(`  ${sprintf(__('%s Show this help text'), helpCommand('help'))}\n`);
     // translators: 1: the command npm install, padded with spaces so that this text lines up with the lines around it. 2: the same command, npm install.
-    writeToTerminal(`  ${sprintf(__('%1$s Run %2$s in the site directory'), helpCommand('npm install'), 'npm install')}\n`);
+    writeToTerminal(`  ${sprintf(__('%1$s Run %2$s in the site directory'), helpCommand(installCommand === 'npm install' ? 'npm install' : 'install'), installCommand)}\n`);
     // translators: 1: the command npm run <script>, padded with spaces so that this text lines up with the lines above it. 2: the names of the scripts it can run, separated by commas.
-    writeToTerminal(`  ${sprintf(__('%1$s Run one of: %2$s'), helpCommand('npm run <script>'), allowedScriptsRef.current.join(', '))}\n`);
+    if (allowedScriptsRef.current.length) writeToTerminal(`  ${sprintf(__('%1$s Run one of: %2$s'), helpCommand('npm run <script>'), allowedScriptsRef.current.join(', '))}\n`);
     // Two sentences, each on its own line: a translation cannot carry a line
     // break, and the terminal wraps a line that is wider than it is.
     writeToTerminal(`\n${sprintf(
       // translators: 1: the command npm install. 2: the command npm run build.
       __('The setup checklist runs %1$s and %2$s once.'),
-      'npm install',
-      'npm run build'
+      installCommand,
+      buildCommand
     )}\n`);
     writeToTerminal(`${__('Run them here whenever you change files or add a dependency afterwards.')}\n`);
-  }, [writeToTerminal]);
+  }, [writeToTerminal, installCommand, buildCommand]);
 
   const executeTerminalCommand = useCallback((rawCommand) => {
     const command = rawCommand.trim();
@@ -217,16 +217,16 @@ export function useSiteTerminal({ allowedScripts, runInstall, runScript, killCur
     }
 
     const lower = command.toLowerCase();
-    if (TERMINAL_INSTALL_ALIASES.includes(lower)) {
+    if (TERMINAL_INSTALL_ALIASES.includes(lower) || lower === installCommand || (lower === 'composer install' && installCommand.startsWith('composer'))) {
       markTerminalRunning(true);
       terminalKillRef.current = () => { killCurrent().catch(() => {}); };
       // translators: %s: the command being run, such as npm install.
-      writeToTerminal(`${sprintf(__('Running %s…'), 'npm install')}\n`);
+      writeToTerminal(`${sprintf(__('Running %s…'), installCommand)}\n`);
       runInstall({
         onLog: (chunk) => writeToTerminal(chunk),
         onDone: ({ code }) => {
           // translators: 1: the command that ended, such as npm install. 2: the code it exited with, a number.
-          writeToTerminal(`${sprintf(__('%1$s exited with code %2$s'), 'npm install', code)}\n`);
+          writeToTerminal(`${sprintf(__('%1$s exited with code %2$s'), installCommand, code)}\n`);
           markTerminalRunning(false);
           terminalKillRef.current = null;
           showPrompt(false);
@@ -235,8 +235,9 @@ export function useSiteTerminal({ allowedScripts, runInstall, runScript, killCur
       return;
     }
 
-    if (lower.startsWith('npm run ')) {
-      const script = command.slice(8).trim();
+    const start = lower === 'npm start' && allowedScriptsRef.current.includes('start');
+    if (start || lower.startsWith('npm run ')) {
+      const script = start ? 'start' : command.slice(8).trim();
       if (!script) {
         // translators: %s: an example of the command, npm run build.
         writeToTerminal(`${sprintf(__('Missing script name. Example: %s'), 'npm run build')}\n`);
@@ -272,7 +273,7 @@ export function useSiteTerminal({ allowedScripts, runInstall, runScript, killCur
     // translators: %s: the command that lists the others, help.
     writeToTerminal(`${sprintf(__('Try "%s" for the list of supported commands.'), 'help')}\n`);
     showPrompt(false);
-  }, [addCommandToHistory, killCurrent, markTerminalRunning, printHelp, runInstall, runScript, showPrompt, writeToTerminal]);
+  }, [addCommandToHistory, installCommand, killCurrent, markTerminalRunning, printHelp, runInstall, runScript, showPrompt, writeToTerminal]);
 
   const handleTerminalData = useCallback((data) => {
     const term = terminalRef.current;

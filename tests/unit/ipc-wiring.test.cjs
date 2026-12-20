@@ -3073,6 +3073,7 @@ test('npm:install spawns the runner with the environment npm-runner built', asyn
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./npm-runner': { buildChildEnv, createEngineMismatchDetector }
 		}
@@ -3104,6 +3105,7 @@ test('npm:install asks npm-runner whether an engine failure is worth retrying', 
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./npm-runner': { shouldRetryWithRelaxedEngines }
 		}
@@ -3128,6 +3130,7 @@ test('npm:install says it is retrying with engine checks relaxed in the locale m
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./npm-runner': { shouldRetryWithRelaxedEngines: () => true }
 		}
@@ -3151,6 +3154,7 @@ test('npm:run-script spawns the script runner through npm-runner too', async () 
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./npm-runner': { buildChildEnv }
 		}
@@ -3183,6 +3187,7 @@ test('npm:run-script refuses to start when the compat preload cannot be installe
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'fs': {
 				copyFileSync(src, dest, ...rest) {
@@ -3251,6 +3256,7 @@ test('npm:kill ends the script tree rather than signalling the runner alone', as
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			'./kill-tree': { killChildTree, killTreeByPid }
 		}
@@ -3452,6 +3458,7 @@ test('npm:kill arms no escalation for a child that had already closed', async (t
 	const main = loadMain({
 		stubs: {
 			...silentLogging(),
+			...fakeSettingsStore().stubs,
 			'child_process': { spawn: cp.spawn },
 			// The real killChildTree: it answers false for a closed child, which
 			// is the whole decision here.
@@ -8839,7 +8846,7 @@ function prWiring({ head = 'ticket/59234', meta = {}, reads = {}, pr = {}, ticke
 	const state = { exists: true, moved: false, hasEdits: false };
 	const main = loadMain({ stubs: {
 		...silentLogging(), ...settings.stubs,
-		'./git-read.cjs': { isLegacySite: async () => false, mergeInProgress: async () => null, remoteUrl: async () => 'file:///origin', blobOid: async () => oid, resolveRef: async () => oid, listBranches: async () => ['trunk', 'ticket/59234', 'pr/7'], changesAgainst: async () => [], ...reads },
+		'./git-read.cjs': { isLegacySite: async () => false, mergeInProgress: async () => null, remoteUrl: async () => 'file:///origin', dependencyState: async () => oid, resolveRef: async () => oid, listBranches: async () => ['trunk', 'ticket/59234', 'pr/7'], changesAgainst: async () => [], ...reads },
 		'./ticket-branches': { currentBranchName: async () => head, listTicketBranches: async () => ['ticket/59234', 'pr/7'], countChangesAgainst: async () => 3, resumeSwitch, ...tickets },
 		'./pr-checkout': { fetchPullRequestHead, fetchOriginTrunk, checkoutPullRequest, leavePullRequest, describePullRequestHead: async () => ({ files: [{ path: 'src/wp-login.php', kind: 'modified' }], needsInstall: false, base: oid }), pullRequestBranchState: async () => state, ...pr }
 	} });
@@ -9043,7 +9050,7 @@ test('a moved PR with local edits returns to its saved copy instead of replacing
 
 for (const present of [true, false]) {
 	test(`git:leave-pr restores ${present ? 'the ticket' : 'trunk when the ticket was deleted'}`, async () => {
-		const f = prWiring({ head: 'pr/7', reads: { listBranches: async () => present ? ['trunk', 'ticket/59234', 'pr/7'] : ['trunk', 'pr/7'], blobOid: async (_dir, ref) => ref === 'HEAD' ? 'a'.repeat(40) : 'b'.repeat(40) } });
+		const f = prWiring({ head: 'pr/7', reads: { listBranches: async () => present ? ['trunk', 'ticket/59234', 'pr/7'] : ['trunk', 'pr/7'], dependencyState: async (_dir, ref) => ref === 'HEAD' ? 'a'.repeat(40) : 'b'.repeat(40) } });
 		const { done } = await runPr(f.main, 'leave');
 		assert.equal(done.ok, true);
 		assert.equal(done.needsInstall, true);
@@ -9203,7 +9210,7 @@ test('returning to an unchanged PR with parked lockfile edits measures the copy 
 	const wip = 'c'.repeat(40);
 	const f = prWiring({ reads: {
 		resolveRef: async (_dir, ref) => ref === 'pr/7' ? wip : oid,
-		blobOid: async (_dir, ref) => ref === wip ? 'changed-lockfile' : 'original-lockfile'
+		dependencyState: async (_dir, ref) => ref === wip ? 'changed-lockfile' : 'original-lockfile'
 	} });
 	assert.equal((await runPr(f.main, 'checkout', 7)).done.needsInstall, true);
 });
@@ -9296,7 +9303,7 @@ for (const changed of [false, true]) {
 				'ticket/59234': { baseOid: oid, activePr: 'pr/7' },
 				'pr/7': { headOid: oid, baseOid: oid, returnTo: 'ticket/59234' }
 			} },
-			reads: { blobOid: async (_dir, ref) => changed && ref === 'pr/7' ? 'd'.repeat(40) : oid },
+			reads: { dependencyState: async (_dir, ref) => changed && ref === 'pr/7' ? 'd'.repeat(40) : oid },
 			tickets: { switchToBranch }
 		});
 		const result = await f.main.invoke('sites:set-ticket', '/sites/wp', '59234');
@@ -9313,7 +9320,7 @@ test('linking a new ticket from a PR measures trunk before the new branch exists
 	const f = prWiring({ head: 'pr/7',
 		reads: {
 			resolveRef: async (_dir, ref) => ref === 'ticket/60003' ? null : oid,
-			blobOid: async (_dir, ref) => { if (ref === 'ticket/60003') throw new Error('missing branch'); return oid; }
+			dependencyState: async (_dir, ref) => { if (ref === 'ticket/60003') throw new Error('missing branch'); return oid; }
 		},
 		tickets: { switchToBranch: async () => ({ parked: true }), startTicketBranch: async () => ({ baseOid: oid }) }
 	});
@@ -9321,4 +9328,24 @@ test('linking a new ticket from a PR measures trunk before the new branch exists
 	assert.equal(result.ok, true, result.error);
 	assert.equal(result.branch, 'ticket/60003');
 	assert.equal(result.prTransition, true);
+});
+
+test('MCP installs with its project id and verifies the loader instead of running npm build', async () => {
+	const cp = stubbedSpawn();
+	const site = '/sites/mcp';
+	const main = loadMain({
+		stubs: {
+			...silentLogging(),
+			...fakeSettingsStore({ siteMeta: { [site]: { projectType: 'mcp-adapter' } } }).stubs,
+			'child_process': { spawn: cp.spawn },
+			'./npm-runner': { buildChildEnv: () => ({}), createEngineMismatchDetector: () => ({ push: () => {}, found: false }) }
+		}
+	});
+	await main.invoke('npm:install', site);
+	assert.deepEqual(cp.spawned[0].args.slice(1), [site, 'mcp-adapter']);
+	cp.children[0].emit('close', 0);
+	await main.invoke('npm:run-script', site, 'build');
+	assert.equal(path.basename(cp.spawned[1].args[0]), 'composer-runner.cjs');
+	assert.deepEqual(cp.spawned[1].args.slice(1), [site, 'mcp-adapter', 'verify']);
+	cp.children[1].emit('close', 0);
 });

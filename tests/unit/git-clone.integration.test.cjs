@@ -77,3 +77,19 @@ test('a clone that cannot start its transport rejects with Git\'s reason, and sa
 	);
 	assert.deepEqual(events, []);
 });
+
+test('AI tracks origin/develop with the local snapshot used by issue and PR branches', async (t) => {
+	const src = makeSource(t);
+	assert.equal(git(['branch', '-m', 'develop'], src).status, 0);
+	const dir = path.join(tempDir(t, 'toolkit ai-'), 'ai');
+	await cloneSite({ url: pathToFileURL(src).href, dir, branch: 'develop' });
+	assert.equal(git(['symbolic-ref', '--short', 'HEAD'], dir).stdout, 'trunk');
+	assert.equal(git(['rev-parse', '--abbrev-ref', '@{upstream}'], dir).stdout, 'origin/develop');
+	const { dependencyState } = require('../../src/git-read.cjs');
+	const before = await dependencyState(dir, 'HEAD', 'ai');
+	fs.writeFileSync(path.join(dir, 'composer.lock'), '{}');
+	assert.equal(git(['add', 'composer.lock'], dir).status, 0);
+	assert.equal(git(['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'change Composer dependencies'], dir).status, 0);
+	assert.notEqual(await dependencyState(dir, 'HEAD', 'ai'), before);
+	assert.equal(await dependencyState(dir, 'HEAD', 'gutenberg'), null);
+});

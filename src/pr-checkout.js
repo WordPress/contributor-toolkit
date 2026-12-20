@@ -32,7 +32,7 @@
  * holds and where "back" leads.
  */
 
-const { resolveRef, listBranches, mergeBase, changedPathsBetween, blobOid } = require('./git-read.cjs');
+const { resolveRef, listBranches, mergeBase, changedPathsBetween, dependencyState } = require('./git-read.cjs');
 const { fetchBranch, createBranchAt, updateBranch, deleteBranch } = require('./git-write.cjs');
 const { lockfileChangedFromBlobOids } = require('./git-update.cjs');
 const { TRUNK, prBranchRef, prNumberFromRef, currentBranchName, switchToBranch } = require('./ticket-branches.js');
@@ -111,23 +111,12 @@ async function fetchPullRequestHead(dir, number, { onStderr = null, onProgress =
  *
  * @param {string}   dir
  * @param {Object}   [root0]
- * @param {Function} [root0.onChild] Handed the ChildProcess, so a quit can end it.
+ * @param {string}   [root0.upstreamBranch] Branch to fetch from origin.
+ * @param {Function} [root0.onChild]        Handed the ChildProcess, so a quit can end it.
  * @return {Promise<{oid: string}>} Rejects with Git's error when the fetch fails.
  */
-async function fetchOriginTrunk(dir, { onChild = null } = {}) {
-	return fetchBranch(dir, REMOTE, TRUNK, { onChild });
-}
-
-/**
- * The blob id of the lockfile at a commit, or null when the commit has none.
- * Same reading trunk-update.js does before its checkout, for the same reason:
- * whether an install is needed is decided before the worktree moves.
- *
- * @param {string} dir
- * @param {string} oid
- */
-async function lockfileBlobOid(dir, oid) {
-	return blobOid(dir, oid, 'package-lock.json');
+async function fetchOriginTrunk(dir, { upstreamBranch = TRUNK, onChild = null } = {}) {
+	return fetchBranch(dir, REMOTE, upstreamBranch, { onChild });
 }
 
 /**
@@ -158,9 +147,10 @@ async function lockfileBlobOid(dir, oid) {
  * @param {Object} [root0]
  * @param {string} [root0.currentHead] Defaults to HEAD.
  * @param {string} [root0.trunkRef]    Origin's trunk as just fetched; the site's own by default.
+ * @param {string} [root0.projectId]   Project whose dependency files to compare.
  * @return {Promise<{files: Array<{path: string, kind: string}>, needsInstall: boolean, base: ?string}>}
  */
-async function describePullRequestHead(dir, headOid, { currentHead = null, trunkRef = TRUNK } = {}) {
+async function describePullRequestHead(dir, headOid, { currentHead = null, trunkRef = TRUNK, projectId = null } = {}) {
 	headOid = validOid(headOid);
 	currentHead = validOid(currentHead, { optional: true });
 	const base = await mergeBase(dir, trunkRef, headOid);
@@ -172,7 +162,7 @@ async function describePullRequestHead(dir, headOid, { currentHead = null, trunk
 	};
 	const files = rows.map(([filepath, before, after]) => ({ path: filepath, kind: kindOf(before, after) }));
 	const from = currentHead || await resolveRef(dir, 'HEAD');
-	const needsInstall = lockfileChangedFromBlobOids(...await Promise.all([lockfileBlobOid(dir, from), lockfileBlobOid(dir, headOid)]));
+	const needsInstall = lockfileChangedFromBlobOids(...await Promise.all([dependencyState(dir, from, projectId), dependencyState(dir, headOid, projectId)]));
 	return { files, needsInstall, base };
 }
 
