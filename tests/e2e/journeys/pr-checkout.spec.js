@@ -347,3 +347,49 @@ test( 'switching tickets does not take over a running terminal command', async (
 	expect( currentBranch( site.dir ) ).toBe( `ticket/${ TICKET }` );
 	await terminal.press( 'Control+c' );
 } );
+
+test( 'applying a PR holds both starts from install through build (#820)', async ( { session } ) => {
+	const site = await makeSite( session, { origin: true } );
+	site.settings.siteMeta[ site.dir ].projectType = 'gutenberg';
+	const fs = require( 'node:fs' );
+	const path = require( 'node:path' );
+	fs.mkdirSync( path.join( site.dir, 'build/scripts/block-library' ), { recursive: true } );
+	write( site.dir, 'build/scripts/block-library/index.min.js', '' );
+	addPullRequestToOrigin( site.origin, PR, { 'package-lock.json': '{}\n' } );
+	const { app, page } = await session.start( site.settings );
+	// Keep the real checkout. Hold each npm step until its controls have been checked.
+	await app.evaluate( ( { ipcMain } ) => {
+		global.__applySteps = [];
+		ipcMain.removeHandler( 'npm:install' );
+		ipcMain.handle( 'npm:install', () => {
+			global.__applySteps.push( 'install' );
+			return { installId: 'install-820' };
+		} );
+		ipcMain.removeHandler( 'npm:run-script' );
+		ipcMain.handle( 'npm:run-script', ( event, dir, name ) => {
+			global.__applySteps.push( name );
+			return { runId: name };
+		} );
+	} );
+	const steps = () => app.evaluate( () => global.__applySteps );
+	const finish = ( channel, payload ) => app.evaluate( ( { BrowserWindow }, [ to, data ] ) => {
+		for ( const win of BrowserWindow.getAllWindows() ) win.webContents.send( to, data );
+	}, [ channel, payload ] );
+	const server = ui.startDevServerButton( page );
+	const watch = ui.startBuildWatchButton( page );
+	await expect( server ).toBeEnabled();
+	await expect( watch ).toBeEnabled();
+	await ui.prField( page ).fill( String( PR ) );
+	await ui.applyPrButton( page ).last().click();
+	await ui.applyAndRebuildButton( page ).click();
+	await expect.poll( steps ).toEqual( [ 'install' ] );
+	await expect( server ).toBeDisabled();
+	await expect( watch ).toBeDisabled();
+	await finish( 'npm:install:done', { installId: 'install-820', code: 0 } );
+	await expect.poll( steps ).toEqual( [ 'install', 'build' ] );
+	await expect( server ).toBeDisabled();
+	await expect( watch ).toBeDisabled();
+	await finish( 'npm:run-script:done', { runId: 'build', code: 0 } );
+	await expect( server ).toBeEnabled();
+	await expect( watch ).toBeEnabled();
+} );
