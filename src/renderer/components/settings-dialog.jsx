@@ -7,7 +7,7 @@ import { __experimentalToggleGroupControl as ToggleGroupControl, __experimentalT
 import { __, sprintf } from '@wordpress/i18n';
 import { Button, Dialog, InputControl, InputLayout, Notice, SelectControl, Stack, SwitchControl, Tabs, Text } from '@wordpress/ui';
 import { useThemeWarnings } from './app-theme.jsx';
-import { toolkitCommandLine, editorItems, editorGone, editorName, editorValue, ASK_FOR_EDITOR, githubAccountLine, newSiteLocationNote, languageItems, languageValue, languageChanged, phpVersionChoice, quitItems, themeItems, colorFieldDraft, pickerValue, SYSTEM_LANGUAGE } from '../settings-view.cjs';
+import { toolkitCommandLine, mcpClientConfig, editorItems, editorGone, editorName, editorValue, ASK_FOR_EDITOR, githubAccountLine, newSiteLocationNote, languageItems, languageValue, languageChanged, phpVersionChoice, quitItems, themeItems, colorFieldDraft, pickerValue, SYSTEM_LANGUAGE } from '../settings-view.cjs';
 import { FolderField } from './folder-field.jsx';
 
 // A notice here is read by its role, and is not also spoken: the dialog it
@@ -571,7 +571,10 @@ function AccountTab({ wporg }) {
 function ToolsTab({ settings, onChange }) {
   const [error, setError] = useState('');
   const [command, setCommand] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(null);
+  // Which copy failed, kept apart from the switch's error so that neither
+  // clears the other.
+  const [copyFailed, setCopyFailed] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -586,12 +589,16 @@ function ToolsTab({ settings, onChange }) {
     setError(result?.ok ? '' : (result?.error || __('Could not keep that.')));
   };
   const line = toolkitCommandLine(command);
-  const copy = async () => {
+  const mcpConfig = mcpClientConfig(command, window.api.platform);
+  // Which of the two was copied last, so "Copied." stands beside its button.
+  const copy = async (which, value) => {
     try {
-      await navigator.clipboard.writeText(line.copy);
-      setCopied(true);
+      await navigator.clipboard.writeText(value);
+      setCopied(which);
+      setCopyFailed(null);
     } catch {
-      setError(__('Could not copy the command. Select it and copy it by hand.'));
+      setCopied(null);
+      setCopyFailed(which);
     }
   };
 
@@ -602,9 +609,24 @@ function ToolsTab({ settings, onChange }) {
       <Stack direction="column" gap="sm">
         <Text variant="body-sm" className="file-field-value toolkit-command">{line.text}</Text>
         <Stack direction="row" gap="sm" align="center">
-          <Button variant="outline" tone="neutral" disabled={!line.copy} onClick={copy}>{__('Copy command')}</Button>
-          {copied ? <Text variant="body-sm" role="status">{__('Copied.')}</Text> : null}
+          <Button variant="outline" tone="neutral" disabled={!line.copy} onClick={() => copy('command', line.copy)}>{__('Copy command')}</Button>
+          {copied === 'command' ? <Text variant="body-sm" role="status">{__('Copied.')}</Text> : null}
         </Stack>
+        {copyFailed === 'command' ? <Text variant="body-sm" role="alert">{__('Could not copy it. Select the command above and copy it by hand.')}</Text> : null}
+      </Stack>
+      <Stack direction="column" gap="sm">
+        <Text variant="body-sm">{__('An AI app without a terminal, such as Claude Desktop, can use the same commands as an MCP server. Copy its entry and add it to the app’s MCP settings.')}</Text>
+        <Stack direction="row" gap="sm" align="center">
+          <Button variant="outline" tone="neutral" disabled={!mcpConfig} onClick={() => copy('mcp', mcpConfig)}>{__('Copy MCP config')}</Button>
+          {copied === 'mcp' ? <Text variant="body-sm" role="status">{__('Copied.')}</Text> : null}
+        </Stack>
+        {copyFailed === 'mcp' ? (
+          <>
+            <Text variant="body-sm" role="alert">{__('Could not copy it. Select the entry below and copy it by hand.')}</Text>
+            {/* The entry is shown only now: a person who can copy never needs to read it. */}
+            <Text variant="body-sm" className="file-field-value toolkit-command is-mcp-entry">{mcpConfig}</Text>
+          </>
+        ) : null}
       </Stack>
       <SwitchControl
         label={__('Let tools on this computer change my sites')}

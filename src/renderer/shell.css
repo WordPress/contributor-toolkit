@@ -1486,6 +1486,12 @@ body {
   user-select: text;
 }
 
+/* The MCP entry, shown only when copying it failed: JSON over several lines,
+   kept as it was laid out so it reads as it will be pasted. */
+.toolkit-command.is-mcp-entry {
+  white-space: pre-wrap;
+}
+
 /* The custom theme's two colours (#560), side by side, each typed as hex in
    the terminal's type after a swatch of the colour kept. The swatch is the
    system's colour input itself, which draws the colour it holds, with the

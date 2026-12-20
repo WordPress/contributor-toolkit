@@ -20,6 +20,34 @@ Open **Settings**, choose **Tools**, and press **Copy command**. Paste what it c
 
 If your tool can use [Agent Skills](https://agentskills.io), give it the app's skill as well, which teaches it the commands and the traps: [`SKILL.md`](https://wordpress.github.io/contributor-toolkit/skills/wordpress-contributor-toolkit/SKILL.md).
 
+## Using it from an AI app without a terminal
+
+An AI app that has no terminal, such as Claude Desktop, can use the same commands as an [MCP](https://modelcontextprotocol.io) server: `toolkit mcp` ([#769](https://github.com/WordPress/contributor-toolkit/issues/769)). In **Settings**, **Tools**, press **Copy MCP config** and add what it copied to the app's MCP settings. On macOS and Linux it reads like this, with your own path:
+
+```json
+{
+  "mcpServers": {
+    "wordpress-contributor-toolkit": {
+      "command": "/Users/you/Library/Application Support/WordPress Contributor Toolkit/bin/toolkit",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+On Windows the entry starts `toolkit.cmd` through `cmd /d`, since a batch file cannot be started on its own, and `/d` keeps any AutoRun command set in the registry from printing into the conversation before it starts. If your Windows user folder has `&`, `(`, `)`, `@`, `^` or `%` in its name, `cmd` reads the path wrong and the AI app reports that the server failed to start.
+
+From the Linux AppImage, the server can only start while the app is open: with the app closed, the AI app reports that the server failed to start. Open the app, then restart the server from the AI app's settings.
+
+Each command is a tool: `list_sites`, `read_debug_log`, `read_mail`, `create_site`, `link_ticket`, `unlink_ticket`, `apply_latest_patch`, `checkout_pr`, `leave_pr`, `update_trunk`, `npm_install`, `run_script`, `start_server` and `stop_server`. They do what the commands below do and nothing more, and the switch below governs them the same way. Two things differ from the command:
+
+- **The site is always named**, by its path or its name. A command left without one means the folder it was run in, and an AI app runs the server in a folder of its own choosing.
+- **A refusal is an answer, not an error.** The tool answers with the app's sentence and its code, from [When the app refuses](#when-the-app-refuses), so the model can tell you what to do.
+
+The server reads where the app is from the `toolkit` file at every call, so it keeps working when you quit and reopen the app. Run from source with `npm start` on Windows, it cannot: restart the server from the AI app after restarting the toolkit.
+
+A call waits until what it asked for has ended, as the command does. Creating a site takes many minutes, and an app that gives up on a call sooner says the call failed while the site goes on being made: check the window, or ask the model to list the sites.
+
 ## Letting a tool change your sites
 
 Out of the box the command can only list your sites and read a site's log. To let it change a site, or read the mail a site sent, turn on **Let tools on this computer change my sites** in that same tab.
@@ -73,6 +101,12 @@ Each command waits until what it asked for has ended. For a new site, an update 
 | `toolkit run <script> [site]` | Runs one of the scripts [the terminal](./terminal) allows, such as `build`, and prints the end of its output. |
 | `toolkit server start [site]` | Starts the dev server and prints its address. |
 | `toolkit server stop [site]` | Stops the dev server. |
+
+### For an AI app
+
+| Command | What it does |
+| --- | --- |
+| `toolkit mcp` | Serves the commands above as an MCP server on its input and output, for an AI app without a terminal. The AI app starts it; it is not something to run in a terminal yourself. See [Using it from an AI app without a terminal](#using-it-from-an-ai-app-without-a-terminal). |
 
 `toolkit run` refuses `watch` and `dev`: they never end, and would hold the site's terminal. On a WordPress Core site, starting the server starts the build watch, so edits are compiled as they are saved. On a Gutenberg site that is already built, the server starts without the watch: run `toolkit run build` after editing, or start the watch in the window.
 

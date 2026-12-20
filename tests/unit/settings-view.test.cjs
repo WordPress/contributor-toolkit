@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { toolkitCommandLine, editorItems, editorGone, editorName, editorValue, ASK_FOR_EDITOR, githubAccountLine, newSiteLocationNote, languageItems, languageValue, languageChanged, phpVersionChoice, quitItems, themeItems, colorFieldDraft, pickerValue, resumeFor, SYSTEM_LANGUAGE } = require('../../src/renderer/settings-view.cjs');
+const { toolkitCommandLine, mcpClientConfig, editorItems, editorGone, editorName, editorValue, ASK_FOR_EDITOR, githubAccountLine, newSiteLocationNote, languageItems, languageValue, languageChanged, phpVersionChoice, quitItems, themeItems, colorFieldDraft, pickerValue, resumeFor, SYSTEM_LANGUAGE } = require('../../src/renderer/settings-view.cjs');
 
 test('the GitHub line says the account is still being read, and offers no sign-out, until it is', () => {
 	assert.deepEqual(githubAccountLine(null), { text: 'Reading…', canSignOut: false });
@@ -152,4 +152,16 @@ test('the Tools tab shows the toolkit command quoted, as a shell needs a path wi
 		assert.equal(line.copy, null);
 		assert.match(line.text, /not available/);
 	}
+});
+
+test('the Tools tab copies an MCP entry that starts the toolkit command with mcp, through cmd.exe on Windows', () => {
+	const mac = '/Users/jane/Library/Application Support/WordPress Contributor Toolkit/bin/toolkit';
+	assert.deepEqual(JSON.parse(mcpClientConfig({ ok: true, path: mac }, 'darwin')), {
+		mcpServers: { 'wordpress-contributor-toolkit': { command: mac, args: ['mcp'] } }
+	});
+	const win = 'C:\\Users\\Jane Doe\\AppData\\Roaming\\WordPress Contributor Toolkit\\bin\\toolkit.cmd';
+	assert.deepEqual(JSON.parse(mcpClientConfig({ ok: true, path: win }, 'win32')), {
+		mcpServers: { 'wordpress-contributor-toolkit': { command: 'cmd', args: ['/d', '/c', win, 'mcp'] } }
+	});
+	for (const none of [null, { ok: false }, { ok: true }, { ok: true, path: '' }]) assert.equal(mcpClientConfig(none, 'darwin'), null);
 });

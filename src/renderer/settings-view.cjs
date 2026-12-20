@@ -265,4 +265,27 @@ function toolkitCommandLine(command) {
 	return { text: quoted, copy: quoted };
 }
 
-module.exports = { toolkitCommandLine, editorItems, editorGone, editorName, editorValue, ASK_FOR_EDITOR, githubAccountLine, newSiteLocationNote, languageItems, languageValue, languageChanged, phpVersionChoice, quitItems, themeItems, colorFieldDraft, pickerValue, resumeFor, SYSTEM_LANGUAGE };
+/**
+ * The MCP server entry the Tools tab copies (#769), in the `mcpServers` shape
+ * MCP clients read from their configuration: the `toolkit` command, started
+ * with `mcp`. Not translated: it is read by a program.
+ *
+ * On Windows the command is a batch file, which a client written in Node
+ * cannot start without a shell, so the entry starts it through cmd.exe.
+ *
+ * @param {?{ok: boolean, path?: string}} command  What `control:command` answers, or null while it has not.
+ * @param {string}                        platform `process.platform`.
+ * @return {?string} The JSON to copy, or null for nothing to copy.
+ */
+function mcpClientConfig(command, platform) {
+	if (!command || !command.ok || !command.path) return null;
+	const server = platform === 'win32'
+		// /d: no AutoRun from the registry first, which could print on the
+		// stdout that carries nothing but the protocol. Node's own shell
+		// spawn on Windows passes it for the same reason.
+		? { command: 'cmd', args: ['/d', '/c', command.path, 'mcp'] }
+		: { command: command.path, args: ['mcp'] };
+	return JSON.stringify({ mcpServers: { 'wordpress-contributor-toolkit': server } }, null, 2);
+}
+
+module.exports = { toolkitCommandLine, mcpClientConfig, editorItems, editorGone, editorName, editorValue, ASK_FOR_EDITOR, githubAccountLine, newSiteLocationNote, languageItems, languageValue, languageChanged, phpVersionChoice, quitItems, themeItems, colorFieldDraft, pickerValue, resumeFor, SYSTEM_LANGUAGE };
