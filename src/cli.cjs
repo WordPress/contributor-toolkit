@@ -38,6 +38,7 @@ Commands that are turned on in the app (Settings, Tools):
   server start [site]         Start the development server, and wait until it has an address
   server stop [site]          Stop the development server
 
+  mcp                         Offer the commands above to an AI tool, as an MCP server on stdin and stdout
   help                        Show this message
 
 A site is named by its path, by a folder inside it, or by its name in the app.
@@ -120,6 +121,11 @@ function parseArgs(argv) {
 	}
 	if (!parsed.command) parsed.command = 'help';
 	if (parsed.command === 'help') return parsed;
+	// The server takes its arguments as tool calls, not from the command line.
+	if (parsed.command === 'mcp') {
+		if (parsed.json || Object.keys(parsed.options).length) return { usageError: 'mcp takes no options' };
+		return parsed;
+	}
 	if (!Object.hasOwn(COMMANDS, parsed.command)) return { usageError: `Unknown command: ${parsed.command}` };
 
 	const spec = COMMANDS[parsed.command];
@@ -379,6 +385,7 @@ function launchApp(app) {
  * @param {Function} [io.readFile] Reads the shim; replaced in tests.
  * @param {Function} [io.sleep]
  * @param {Function} [io.now]
+ * @param {Object}   [io.input]    What `mcp` reads its messages from.
  * @return {Promise<number>} The exit code.
  */
 async function run(argv, {
@@ -389,7 +396,8 @@ async function run(argv, {
 	launch = launchApp,
 	readFile = (file) => fs.readFileSync(file, 'utf8'),
 	sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-	now = Date.now
+	now = Date.now,
+	input = process.stdin
 } = {}) {
 	const args = parseArgs(argv);
 	if (args.usageError) {
@@ -403,6 +411,12 @@ async function run(argv, {
 	if (!args.endpoint) {
 		err('This command has to be run through the `toolkit` file the WordPress Contributor Toolkit writes when it starts.\n');
 		return EXIT.USAGE;
+	}
+	if (args.command === 'mcp') {
+		// Required here, not at the top: mcp-server.cjs requires this file.
+		const { serve } = require('./mcp-server.cjs');
+		await serve({ target: args, input, write: out, err, send, launch, readFile, sleep, now });
+		return EXIT.OK;
 	}
 
 	const { timeoutMs } = COMMANDS[args.command];
@@ -423,8 +437,15 @@ async function run(argv, {
 	return EXIT.OK;
 }
 
-if (require.main === module) {
-	run(process.argv.slice(2)).then((code) => { process.exitCode = code; });
-}
+module.exports = { COMMANDS, FORMATTERS, parseArgs, requestFor, ask, askOpeningTheApp, launchApp, endpointInShim, formatSites, formatLog, formatMail, run, EXIT, USAGE };
 
-module.exports = { COMMANDS, parseArgs, requestFor, ask, endpointInShim, formatSites, formatLog, formatMail, run, EXIT, USAGE };
+// After the exports: `mcp` requires mcp-server.cjs, which requires this file
+// back, and has to find it whole.
+if (require.main === module) {
+	run(process.argv.slice(2)).then((code) => {
+		process.exitCode = code;
+		// `mcp` ends when the client closes its input. A call it was waiting
+		// on would hold the process open for nobody; the app carries it on.
+		if (parseArgs(process.argv.slice(2)).command === 'mcp') process.exit(code);
+	});
+}
