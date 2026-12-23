@@ -756,7 +756,18 @@ async function treeDirectories(dir, oid, { run = runGit } = {}) {
 	return parseZList(stdout);
 }
 
+// Compare the dependency inputs in Git, before changing the worktree.
+// Core and Gutenberg still read just one blob. Only AI needs both installers.
+async function dependencyState(dir, oid, projectId) {
+	if (projectId !== 'ai' && projectId !== 'mcp-adapter') return blobOid(dir, oid, 'package-lock.json');
+	const paths = ['composer.json', 'composer.lock'];
+	if (projectId === 'ai') paths.push('package-lock.json');
+	const { stdout } = await runGit(['ls-tree', '-z', oid, '--', ...paths], { cwd: dir });
+	return stdout.toString('utf8');
+}
+
 module.exports = {
+	dependencyState,
 	splitNul,
 	rowFromStatusEntry,
 	parseStatusV2Z,

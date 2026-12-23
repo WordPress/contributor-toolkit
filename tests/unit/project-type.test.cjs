@@ -83,9 +83,11 @@ test('every project type carries the full shape consumers depend on', () => {
 		assert.equal(typeof cfg.upstream.base, 'string');
 
 		assert.ok(Array.isArray(cfg.build.builtCheckRelPath) && cfg.build.builtCheckRelPath.length > 0);
-		assert.equal(typeof cfg.build.watch.script, 'string');
-		assert.ok(Array.isArray(cfg.build.watch.args));
-		assert.ok(Array.isArray(cfg.build.allowedScripts) && cfg.build.allowedScripts.length > 0);
+		if (cfg.build.watch) {
+			assert.equal(typeof cfg.build.watch.script, 'string');
+			assert.ok(Array.isArray(cfg.build.watch.args));
+		} else assert.equal(id, 'mcp-adapter');
+		assert.ok(Array.isArray(cfg.build.allowedScripts) && (id === 'mcp-adapter' || cfg.build.allowedScripts.length > 0));
 
 		for (const key of ['cloneLabel', 'cloneDescription', 'buildDescription', 'builtDescription', 'serverDescription']) {
 			assert.equal(typeof cfg.setup[key], 'string', `${id}: setup.${key}`);

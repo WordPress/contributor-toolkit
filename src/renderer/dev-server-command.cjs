@@ -36,7 +36,7 @@ function planDevServerStart(flags = {}, build = getProjectType().build) {
 		// True when `npm run build` must run (and exit 0) before the watcher
 		// and the server may start.
 		needsBuild: !hasBuilt,
-		watch: {
+		watch: !build.watch ? null : {
 			script: build.watch.script,
 			args: build.watch.args.slice(),
 			label: build.watch.label,
@@ -48,7 +48,7 @@ function planDevServerStart(flags = {}, build = getProjectType().build) {
 }
 
 function watchReadyPattern(build) {
-	return typeof build.watch.readyPattern === 'string' && build.watch.readyPattern ? build.watch.readyPattern : null;
+	return build.watch && typeof build.watch.readyPattern === 'string' && build.watch.readyPattern ? build.watch.readyPattern : null;
 }
 
 /**
@@ -80,6 +80,7 @@ function watchReadyPattern(build) {
  * @return {boolean}
  */
 function serveWithoutWatch(flags = {}, build = getProjectType().build) {
+	if (!build.watch) return Boolean(flags.hasBuilt);
 	if (watchReadyPattern(build) === null) return false;
 	if (!flags.hasBuilt || flags.buildInterrupted) return false;
 	const state = flags.watchState || 'idle';

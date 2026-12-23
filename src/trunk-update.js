@@ -28,7 +28,7 @@ const {
 	lockfileChangedFromBlobOids,
 	normalizeEolBuffer
 } = require('./git-update.cjs');
-const { readCommitInfo, resolveRef, currentBranch, isAncestor, statusRows, readBlobs, blobOid } = require('./git-read.cjs');
+const { readCommitInfo, resolveRef, currentBranch, isAncestor, statusRows, readBlobs, dependencyState } = require('./git-read.cjs');
 const { fetchBranch, unstagePaths, updateBranch, checkoutBranch, cleanUntracked, restoreWorktreePaths } = require('./git-write.cjs');
 
 /**
@@ -53,9 +53,9 @@ async function readTrunkInfo(dir) {
 	return { trunkOid: info.oid, trunkDate: info.date };
 }
 
-async function readLockfileBlobOid(dir, oid) {
+async function readLockfileBlobOid(dir, oid, projectId) {
 	try {
-		return await blobOid(dir, oid, 'package-lock.json');
+		return await dependencyState(dir, oid, projectId);
 	} catch {
 		return null;
 	}
@@ -218,16 +218,18 @@ async function discardFile(dir, baseOid, relPath, { added }) {
  *
  * @param {Object}   root0
  * @param {string}   root0.dir
+ * @param {string}   [root0.upstreamBranch] Branch to fetch from origin.
+ * @param {string}   [root0.projectId]      Project whose dependency files to compare.
  * @param {Function} [root0.onLog]
- * @param {Function} [root0.onChild] Handed the fetch's and the checkout's ChildProcess.
+ * @param {Function} [root0.onChild]        Handed the fetch's and the checkout's ChildProcess.
  */
-async function updateToLatestTrunk({ dir, onLog = () => {}, onChild = null }) {
+async function updateToLatestTrunk({ dir, upstreamBranch = 'trunk', projectId = null, onLog = () => {}, onChild = null }) {
 	let stage = 'fetch';
 	let worktreeReset = false;
 	try {
 		const oldOid = await resolveRef(dir, 'HEAD');
 		onLog(`${__('Fetching latest trunk…')}\n`);
-		const { oid: newOid } = await fetchBranch(dir, 'origin', 'trunk', { onStderr: onLog, onChild });
+		const { oid: newOid } = await fetchBranch(dir, 'origin', upstreamBranch, { onStderr: onLog, onChild });
 
 		if (newOid === oldOid) {
 			const { trunkDate } = await readTrunkInfo(dir);
@@ -237,8 +239,8 @@ async function updateToLatestTrunk({ dir, onLog = () => {}, onChild = null }) {
 
 		// Decide the install step before touching the worktree.
 		const lockfileChanged = lockfileChangedFromBlobOids(
-			await readLockfileBlobOid(dir, oldOid),
-			await readLockfileBlobOid(dir, newOid)
+			await readLockfileBlobOid(dir, oldOid, projectId),
+			await readLockfileBlobOid(dir, newOid, projectId)
 		);
 
 		stage = 'checkout';

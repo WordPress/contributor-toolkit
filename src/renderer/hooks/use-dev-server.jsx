@@ -230,7 +230,7 @@ export function useDevServer({ sitePath, confirm, projectBuild, hasBuilt, setHas
       if (!current()) return;
       if (serveWithoutWatch({ hasBuilt: builtNow, watchState: watchStateRef.current, buildInterrupted: buildInterruptedRef.current }, projectBuild)) {
         // translators: %s: the folder the site is served from, build/.
-        appendRuntime(`${sprintf(__('%s is complete: starting the server without the build watch. Start build watch to compile edits on save.'), 'build/')}\n`);
+        if (projectBuild.watch) appendRuntime(`${sprintf(__('%s is complete: starting the server without the build watch. Start build watch to compile edits on save.'), 'build/')}\n`);
         startPhpServer().catch(() => {});
         return;
       }

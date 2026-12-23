@@ -34,7 +34,7 @@ const { fetchLinkedPrs, isPullRequest } = require('./github-prs');
 const { getClientId: getGithubClientId, requestDeviceCode, pollForToken, fetchViewer } = require('./github-auth.cjs');
 const { openPullRequest, buildPullRequestBody, testMode: githubTestMode } = require('./github-pr.cjs');
 const { buildPullRequestEntries } = require('./pr-files.cjs');
-const { resolveRef, changesAgainst, readBlobs, readCommitInfo, treeEntryMode, blobOid, listBranches, isLegacySite, mergeInProgress, remoteUrl } = require('./git-read.cjs');
+const { resolveRef, changesAgainst, readBlobs, readCommitInfo, treeEntryMode, dependencyState, listBranches, isLegacySite, mergeInProgress, remoteUrl } = require('./git-read.cjs');
 const { cloneSite } = require('./git-clone.cjs');
 const { openAndScrape, fetchAttachment } = require('./trac-view');
 const { openExternalUrl, ALLOWED_URL_SCHEMES } = require('./external-url');
@@ -2364,7 +2364,8 @@ ipcMain.handle('git:update-trunk', async (event, sitePath) => {
                 await mergeSiteMeta(sitePath, { currentBranch: TRUNK });
             }
 
-            const result = await updateToLatestTrunk({ dir: sitePath, onLog: sendLog, onChild: trackGitChild(sitePath) });
+            const project = projectTypeForSite(await readSiteMeta(sitePath));
+            const result = await updateToLatestTrunk({ dir: sitePath, upstreamBranch: project.clone.ref, projectId: project.id, onLog: sendLog, onChild: trackGitChild(sitePath) });
             // HEAD has moved but install/build have not run yet: persist the
             // incomplete flag now so the state survives a crash or quit
             // mid-chain; the renderer clears it after a successful build. At
@@ -2521,9 +2522,10 @@ async function fetchPrHead(sitePath, number, onStderr = null) {
 }
 
 async function prNeedsInstall(sitePath, target) {
+    const projectId = projectTypeForSite(await readSiteMeta(sitePath)).id;
     const [before, after] = await Promise.all([
-        blobOid(sitePath, 'HEAD', 'package-lock.json'),
-        blobOid(sitePath, target, 'package-lock.json')
+        dependencyState(sitePath, 'HEAD', projectId),
+        dependencyState(sitePath, target, projectId)
     ]);
     return lockfileChangedFromBlobOids(before, after);
 }
@@ -2560,7 +2562,7 @@ ipcMain.handle('git:preview-pr', async (_event, sitePath, value) => withRegister
     let trunkRef = TRUNK;
     let measuredFromSite = false;
     try {
-        ({ oid: trunkRef } = await fetchOriginTrunk(sitePath, { onChild: trackGitChild(sitePath) }));
+        ({ oid: trunkRef } = await fetchOriginTrunk(sitePath, { upstreamBranch: projectTypeForSite(await readSiteMeta(sitePath)).clone.ref, onChild: trackGitChild(sitePath) }));
     } catch (e) {
         measuredFromSite = true;
         logError('git:preview-pr', `could not fetch trunk, so #${number}'s files are measured from the site's: ${String(e && e.message || e)}`);
@@ -2568,7 +2570,7 @@ ipcMain.handle('git:preview-pr', async (_event, sitePath, value) => withRegister
     const { oid: headOid } = await fetchPrHead(sitePath, number);
     const active = await activeBranch(sitePath);
     const recorded = (active.site.branches || {})[prBranchRef(number)] || {};
-    const description = await describePullRequestHead(sitePath, headOid, { trunkRef });
+    const description = await describePullRequestHead(sitePath, headOid, { trunkRef, projectId: projectTypeForSite(await readSiteMeta(sitePath)).id });
     const state = await pullRequestBranchState(sitePath, number, { headOid, recordedHeadOid: recorded.headOid });
     // What the checkout takes out of the files (#672): a work item's edits,
     // measured from its branch point as its card counts them, are parked on
@@ -3141,7 +3143,7 @@ ipcMain.handle('sites:getAll', async () => {
 ipcMain.handle('site:status', async (_e, sitePath) => {
 	try {
 		const nmDir = path.join(sitePath, 'node_modules');
-		const hasNodeModules = fs.existsSync(nmDir) && (() => { try { return fs.readdirSync(nmDir).length > 0; } catch { return false; } })();
+		const npmReady = fs.existsSync(nmDir) && (() => { try { return fs.readdirSync(nmDir).length > 0; } catch { return false; } })();
 
 		const s = await getStore();
 		if ((s.get('sites') || []).includes(sitePath)) await ensureLocalExcludes(sitePath);
@@ -3151,7 +3153,10 @@ ipcMain.handle('site:status', async (_e, sitePath) => {
 		// "Is it built" is answered per target (#251): Core's marker is the dist
 		// directory its build writes, Gutenberg's a script under build/scripts.
 		const project = projectTypeForSite(m);
-		const hasBuilt = fs.existsSync(path.join(sitePath, ...project.build.builtCheckRelPath));
+		const loader = project.build.composerLoader;
+		const phpReady = !loader || fs.existsSync(path.join(sitePath, ...loader));
+		const hasNodeModules = phpReady && (project.id === 'mcp-adapter' || npmReady);
+		const hasBuilt = phpReady && fs.existsSync(path.join(sitePath, ...project.build.builtCheckRelPath));
 
 		// Trunk snapshot age (#94). Read from HEAD each time (one object
 		// read) and written through to siteMeta, so the sidebar can render
@@ -4222,11 +4227,12 @@ function runNpmWithEngineRetry({ runnerPath, args, cwd, onLog, onDone, register,
 ipcMain.handle('npm:install', async (event, directoryPath) => {
 	if (!directoryPath) throw new Error('directoryPath is required');
 
+	const project = projectTypeForSite(await readSiteMeta(directoryPath));
 	const installId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 	runNpmWithEngineRetry({
 		runnerPath: path.join(__dirname, 'install-runner.js'),
-		args: [directoryPath],
+		args: [directoryPath, project.id],
 		cwd: directoryPath,
 		// Suffixed with the correlation id so two installs running at once stay
 		// distinguishable in the log instead of interleaving.
@@ -4272,11 +4278,12 @@ ipcMain.handle('npm:run-script', async (event, directoryPath, scriptName, script
 	if (!directoryPath) throw new Error('directoryPath is required');
 	if (!scriptName) throw new Error('scriptName is required');
 
+	const verifyMcp = scriptName === 'build' && projectTypeForSite(await readSiteMeta(directoryPath)).id === 'mcp-adapter';
 	const runId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 	runNpmWithEngineRetry({
-		runnerPath: path.join(__dirname, 'script-runner.js'),
-		args: [directoryPath, scriptName, ...scriptArgs],
+		runnerPath: path.join(__dirname, verifyMcp ? 'composer-runner.cjs' : 'script-runner.js'),
+		args: verifyMcp ? [directoryPath, 'mcp-adapter', 'verify'] : [directoryPath, scriptName, ...scriptArgs],
 		cwd: directoryPath,
 		logScope: `${scriptName}#${runId.slice(-4)}`,
 		// Baseline-relax rather than retry — see runNpmWithEngineRetry. Without

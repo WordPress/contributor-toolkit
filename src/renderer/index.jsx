@@ -850,10 +850,12 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // flow until PR 5) shows only where the work item is a Trac ticket.
   const project = getProjectType(projectType);
   const projectBuild = project.build;
+  const installCommand = project.setup.installCommand || 'npm install';
+  const buildCommand = project.setup.buildCommand || 'npm run build';
   // A watch that rebuilds build/ from scratch when it starts (Gutenberg's npm
   // run dev, the registry's readyPattern) does the one build after an apply
   // that paused it; the apply skips its own (#506).
-  const watchRebuildsOnStart = Boolean(projectBuild.watch.readyPattern);
+  const watchRebuildsOnStart = Boolean(projectBuild.watch?.readyPattern);
   // Trac's alone: the attachments, "Attach to Trac", "Read details from Trac".
   // The pull-request destination is on every site since #251.
   const showTracCards = project.workItem.provider === 'trac';
@@ -1260,7 +1262,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // the commands it runs through the three runners above. The lock, the kill
   // handler and the writer are taken out by name because every chain below
   // holds the lock and writes its progress there, as it always has.
-  const { terminalContainerRef, terminalStateRef, terminalKillRef, terminalRunning, markTerminalRunning, writeToTerminal, prefillTerminalCommand } = useSiteTerminal({ allowedScripts: projectBuild.allowedScripts, runInstall, runScript, killCurrent, shown: isActive && tray === 'terminal' });
+  const { terminalContainerRef, terminalStateRef, terminalKillRef, terminalRunning, markTerminalRunning, writeToTerminal, prefillTerminalCommand } = useSiteTerminal({ installCommand, buildCommand, allowedScripts: projectBuild.allowedScripts, runInstall, runScript, killCurrent, shown: isActive && tray === 'terminal' });
   // What a chain says when it is asked to start while a command holds the
   // terminal. The line is printed there and nowhere else, so the terminal is
   // brought up with it: a refusal nobody sees is a button that did nothing.
@@ -1278,28 +1280,28 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   const runInstallWithTerminal = useCallback(() => {
     setSetupChainEnd(null);
     // translators: %s: the command being run, such as npm install.
-    writeToTerminal(`${sprintf(__('Running %s…'), 'npm install')}\n`);
+    writeToTerminal(`${sprintf(__('Running %s…'), installCommand)}\n`);
     runInstall({
       onLog: (chunk) => writeToTerminal(chunk),
       onDone: ({ code }) => {
         // translators: 1: the command that ended, such as npm install. 2: the code it exited with, a number.
-        writeToTerminal(`${sprintf(__('%1$s exited with code %2$s'), 'npm install', code)}\n`);
+        writeToTerminal(`${sprintf(__('%1$s exited with code %2$s'), installCommand, code)}\n`);
       }
     });
-  }, [runInstall, writeToTerminal]);
+  }, [installCommand, runInstall, writeToTerminal]);
 
   const runBuildWithTerminal = useCallback(() => {
     setSetupChainEnd(null);
     // translators: %s: the command being run, such as npm run build.
-    writeToTerminal(`${sprintf(__('Running %s…'), 'npm run build')}\n`);
+    writeToTerminal(`${sprintf(__('Running %s…'), buildCommand)}\n`);
     runScript('build', {
       onLog: (chunk) => writeToTerminal(chunk),
       onDone: ({ code }) => {
         // translators: 1: the command that ended, such as npm run build. 2: the code it exited with, a number.
-        writeToTerminal(`${sprintf(__('%1$s exited with code %2$s'), 'npm run build', code)}\n`);
+        writeToTerminal(`${sprintf(__('%1$s exited with code %2$s'), buildCommand, code)}\n`);
       }
     });
-  }, [runScript, writeToTerminal]);
+  }, [buildCommand, runScript, writeToTerminal]);
 
   useEffect(() => {
     const incoming = setupLogs || '';
@@ -1737,7 +1739,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
     terminalKillRef.current = () => { stopSetupChain(); };
     setSetupChainState('installing');
     // translators: %s: the command that installs dependencies, npm install.
-    writeToTerminal(`\n${sprintf(__('Setting this site up — running %s…'), 'npm install')}\n`);
+    writeToTerminal(`\n${sprintf(__('Setting this site up — running %s…'), installCommand)}\n`);
     runInstall({
       onLog: (chunk) => writeToTerminal(chunk),
       onDone: ({ code }) => {
@@ -1758,7 +1760,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
         }
         setSetupChainState('building');
         // translators: %s: the command being run, such as npm run build.
-        writeToTerminal(`\n${sprintf(__('Running %s…'), 'npm run build')}\n`);
+        writeToTerminal(`\n${sprintf(__('Running %s…'), buildCommand)}\n`);
         runScript('build', {
           onLog: (chunk) => writeToTerminal(chunk),
           onDone: ({ code: buildCode }) => {
@@ -2243,7 +2245,10 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
                 so that what the terminal is fitted to is the room it has. */}
             <div className="terminal-pane"><div ref={terminalContainerRef} className="terminal-screen" /></div>
             <Stack direction="column" gap="xs" className="tray-notes">
-              {showTerminalHints ? (
+              {showTerminalHints && projectBuild.composerLoader ? (
+                <Text variant="body-sm" className="muted-label">{project.setup.builtDescription}</Text>
+              ) : null}
+              {showTerminalHints && !projectBuild.composerLoader ? (
                 <>
                   <Text variant="body-sm" className="muted-label">{createInterpolateElement(
                     // translators: <folder /> is the folder the project's source is in, such as src/. <command /> is the command that builds it, npm run build, which types it into the terminal when clicked.
@@ -2293,7 +2298,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
           onAction={runSiteMenuAction}
           work={skipInit ? {
             server: serverState,
-            watch: watchProcessState,
+            watch: projectBuild.watch ? watchProcessState : null,
             onToggleServer: toggleDevServer,
             onToggleWatch: toggleWatch,
             // The site and its admin, while there is a server to go to: the
@@ -2600,7 +2605,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
         xdebugSetupEditor={setupEditor}
         onOpenXdebugSetup={setXdebugEditor}
         server={skipInit ? { process: serverState, section: serverSectionState, onToggle: toggleDevServer, onOpen: openSiteLink } : null}
-        watch={skipInit ? { process: watchProcessState, onToggle: toggleWatch } : null}
+        watch={skipInit && projectBuild.watch ? { process: watchProcessState, onToggle: toggleWatch } : null}
         changed={{ ...changedGroups, onOpenFile: openAffectedFile, onRevertFile: revertFile, revertReason, revertError }}
       />
       </div>

@@ -214,7 +214,7 @@ export function SiteHeaderActions({ detailsOpen, detailsId, onToggleDetails, men
           <span {...work.serverCue}>
             <ProcessMenu process={work.server} onToggle={work.onToggleServer} links={work.serverLinks} onOpenLink={work.onOpenLink} />
           </span>
-          <ProcessMenu process={work.watch} onToggle={work.onToggleWatch} />
+          {work.watch ? <ProcessMenu process={work.watch} onToggle={work.onToggleWatch} /> : null}
           <span {...work.reviewCue}>
             {/* One name, of which the header shows the first word when it is
                 short of room. */}

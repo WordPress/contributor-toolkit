@@ -79,6 +79,11 @@ async function cloneSite({ url, dir, branch = DEFAULT_BRANCH, onProgress = null,
 	// The parent is the working directory: `dir` may not exist yet, and a
 	// clone is the one command whose target is an argument, not the cwd.
 	await streamGit(cloneArgs({ url, dir, branch, platform }), { cwd: path.dirname(dir), onProgress, onChild, spawn });
+	// The local snapshot is called trunk throughout the branch and recovery
+	// machinery. A rename retains the clone's upstream (origin/develop for AI).
+	if (branch !== DEFAULT_BRANCH) {
+		await streamGit(['branch', '-m', DEFAULT_BRANCH], { cwd: dir, onChild, spawn });
+	}
 	return { dir };
 }
 

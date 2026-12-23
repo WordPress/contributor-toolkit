@@ -2,6 +2,8 @@
 // It programmatically executes npm install without using a shell.
 
 const path = require('path');
+const { nodeExecPath } = require('./node-shims.cjs');
+const { getProjectType } = require('./project-type.cjs');
 const { hideChildWindows } = require('./hide-child-windows');
 const { provideShake256 } = require('./electron-node-compat');
 
@@ -22,6 +24,20 @@ async function main() {
 	process.chdir(path.resolve(targetDir));
 
 	try {
+		const project = getProjectType(process.argv[3]);
+		if (project.build.composerLoader) {
+			// Composer uses a disposable PHP runtime, independent of the dev server.
+			const { spawn } = require('node:child_process');
+			await new Promise((resolve, reject) => {
+				const child = spawn(nodeExecPath(), [
+					path.join(__dirname, 'composer-runner.cjs'), process.cwd(), project.id, 'install'
+				], { stdio: 'inherit', windowsHide: true });
+				child.on('error', reject);
+				child.on('close', (code) => code === 0 ? resolve() : reject(new Error('Composer install failed')));
+			});
+			if (project.id === 'mcp-adapter') return;
+		}
+
 		// Resolve npm root via its package.json, then invoke its CLI entry directly.
 		// Using absolute path avoids package "exports" subpath restrictions.
 		const npmPkgJsonPath = require.resolve('npm/package.json');

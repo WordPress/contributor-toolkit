@@ -135,6 +135,12 @@ export function useBuildWatch({ sitePath, projectBuild, hasBuilt, runScript, kil
   // watcher is, failed if it exits or is stopped first.
   const startWatchProcess = useCallback(() => {
     const plan = planDevServerStart({ hasBuilt: true }, projectBuild);
+    if (!plan.watch) {
+      markWatchState('idle');
+      watchWasActiveRef.current = false;
+      settleWatchWaiters(true);
+      return;
+    }
     const readiness = createWatchReadyDetector(plan.watch.readyPattern);
     const generation = watchGenerationRef.current;
     const token = generation.next();

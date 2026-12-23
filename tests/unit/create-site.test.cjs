@@ -7,7 +7,9 @@ const { PROJECT_TYPES, DEFAULT_PROJECT_TYPE } = require('../../src/project-type.
 test('the dialog offers every project of the registry, by its own name, Core first', () => {
 	assert.deepEqual(projectChoices(), [
 		{ value: 'core', label: 'WordPress Core' },
-		{ value: 'gutenberg', label: 'Gutenberg' }
+		{ value: 'gutenberg', label: 'Gutenberg' },
+		{ value: 'mcp-adapter', label: 'MCP Adapter' },
+		{ value: 'ai', label: 'WordPress AI' }
 	]);
 	// The first is the one the dialog opens on.
 	assert.equal(projectChoices()[0].value, DEFAULT_PROJECT_TYPE);

@@ -131,7 +131,7 @@ export function CreateSiteDialog({ open, submitting, defaultDir = null, onCreate
     >
       {/* The dialog opens on the name: the design system puts the focus on
           the first thing in it that is not its close button. */}
-      <Dialog.Popup size="small" className="create-site-dialog">
+      <Dialog.Popup size="medium" className="create-site-dialog">
         <Dialog.Header>
           <Dialog.Title>{__('Create site')}</Dialog.Title>
           {submitting ? null : <Dialog.CloseIcon />}

@@ -202,11 +202,11 @@ function setupStepCopy(flags = {}, setup = getProjectType().setup) {
 	const installFailed = Boolean(flags.installFailed);
 	const hasBuilt = state.build.done;
 
-	let installLabel = __('Install npm dependencies');
+	let installLabel = setup.installCommand || __('Install npm dependencies');
 	if (state.install.done) installLabel = __('Dependencies installed');
 	else if (installFailed) {
 		// translators: %s: the command that installs dependencies, npm install.
-		installLabel = sprintf(__('Retry %s'), 'npm install');
+		installLabel = sprintf(__('Retry %s'), setup.installCommand || 'npm install');
 	}
 
 	let installDescription = __('Install npm packages so commands can run.');
@@ -225,7 +225,10 @@ function setupStepCopy(flags = {}, setup = getProjectType().setup) {
 		installDescription = __('The install did not finish. Its output is in the Terminal — retry when you have read it.');
 	}
 
-	let buildLabel = __('Run full build');
+	if (setup.installCommand && !state.install.failed) {
+		installDescription = state.install.done ? __('Dependencies are ready.') : __('Install the plugin dependencies using the tools included with the app.');
+	}
+	let buildLabel = setup.buildCommand || __('Run full build');
 	if (hasBuilt) buildLabel = __('Build complete');
 	else if (state.build.failed) buildLabel = __('Retry the build');
 
