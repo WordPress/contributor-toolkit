@@ -22,7 +22,7 @@ const { gitOk } = require( '../../unit/helpers/git.cjs' );
 const { pseudoLocalize } = require( '../../../src/renderer/pseudo-locale.cjs' );
 
 // Names that stay as they are in every language.
-const UNTRANSLATED = new Set( [ 'WordPress Core', 'Gutenberg' ] );
+const UNTRANSLATED = new Set( [ 'WordPress Core', 'Gutenberg', 'MCP Adapter', 'WordPress AI' ] );
 // So do the names of WordPress's constants, which the details list (#559).
 const CONSTANT_NAMES = /^(WP_DEBUG|SCRIPT_DEBUG)( · (WP_DEBUG|SCRIPT_DEBUG))*$/;
 
