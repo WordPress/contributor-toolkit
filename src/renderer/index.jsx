@@ -1400,7 +1400,7 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   // about edits in the tree, and the retry. Called here because it runs
   // through everything above, and because what follows reads whether an
   // update is under way.
-  const { updateFailure, updateState, isUpdating, updateHeld, updateWaitingOnWatch, updateSteps, updateStepStates, lastUpdateSummary, setLastUpdateSummary, dirtyModalOpen, setDirtyModalOpen, dirtySaving, dirtyFiles, dirtyError, startTrunkUpdate, dirtySaveAndUpdate, dirtyDiscardAndUpdate, retryInstallAndBuild } = useTrunkUpdate({ sitePath, confirm, askFirst, installing, building, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, pauseWatcher, resumeWatcher, watchRebuildsOnStart, loadStatus, refreshDirty, applyDiscardToNote });
+  const { updateFailure, updateState, updateChecking, isUpdating, updateHeld, updateWaitingOnWatch, updateSteps, updateStepStates, lastUpdateSummary, setLastUpdateSummary, dirtyModalOpen, setDirtyModalOpen, dirtySaving, dirtyFiles, dirtyError, startTrunkUpdate, dirtySaveAndUpdate, dirtyDiscardAndUpdate, retryInstallAndBuild } = useTrunkUpdate({ sitePath, confirm, askFirst, installing, building, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, pauseWatcher, resumeWatcher, watchRebuildsOnStart, loadStatus, refreshDirty, applyDiscardToNote });
   // What opening the site starts (#559): the server, the watch, as the
   // settings say, and what the last quit left for this site to start again.
   // Which edge to consume and what to start is auto-start.cjs's; what is
@@ -1527,11 +1527,11 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
   const controlState = useRef(null);
   useEffect(() => {
     const snapshot = {
-      ...rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen: Boolean(asking), dirtyModalOpen, previewOpen: Boolean(applyPreview) }),
+      ...rowActivity({ statusLoading, isPending, isDeleting, isUpdating, updateChecking, setupChainState, terminalRunning, isApplying, installing, building, buildHolds, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen: Boolean(asking), dirtyModalOpen, previewOpen: Boolean(applyPreview), reviewOpen: isPatchOpen, openingPullRequest: prSubmission.opening }),
       canServe: skipInit || hasBuilt,
       scripts: projectBuild.allowedScripts,
       server: { running, starting: isServerStarting, url: serverUrl, failure: serverFailure },
-      ticket: { blocked: blockedByTrunkWork ? { files: blockedByTrunkWork.files, ref: blockedByTrunkWork.ref } : null },
+      ticket: { blocked: blockedByTrunkWork ? { files: blockedByTrunkWork.files, ref: blockedByTrunkWork.ref, ticket: blockedByTrunkWork.ticket } : null },
       apply: {
         fetching: fetchingPr ?? fetchingAttachment ?? null,
         preview: applyPreview ? { kind: applyPreview.kind || 'patch', number: applyPreview.number ?? null, label: applyPreview.label } : null,
@@ -1548,12 +1548,13 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
         attachmentsStatus: tracAttachments?.status || null,
         attachmentsLoading: tracAttachmentsLoading
       },
-      update: { state: updateState, dirtyOpen: dirtyModalOpen, failed: updateFailure, summary: lastUpdateSummary }
+      update: { state: updateState, checking: updateChecking, dirtyOpen: dirtyModalOpen, failed: updateFailure, summary: lastUpdateSummary }
     };
     const presses = {
       toggleDevServer,
       showSite: () => { if (!isActive) onActivate?.(); },
       runTerminalCommand,
+      ticketNamedBy: (ref) => { const parsed = workItem.parseRef(ref); return parsed.ok ? parsed.id : null; },
       linkRef,
       unlinkTicket,
       previewPullRequest: (number) => previewPr({ number, url: `https://github.com/${project.upstream.owner}/${project.upstream.repo}/pull/${number}` }),
