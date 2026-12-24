@@ -26,7 +26,7 @@ const fs = require( 'node:fs' );
 const path = require( 'node:path' );
 const { test, expect } = require( '../helpers/app.cjs' );
 const ui = require( '../helpers/ui.cjs' );
-const { makeSite, addPullRequestToOrigin, advanceOrigin, currentBranch, read, write, LOGIN } = require( '../helpers/git-site.cjs' );
+const { makeSite, makePatchFile, addPullRequestToOrigin, advanceOrigin, currentBranch, read, write, LOGIN } = require( '../helpers/git-site.cjs' );
 
 // Runs the command the app wrote, as a shell would. A `.cmd` cannot be
 // spawned directly, so on Windows it goes through cmd.exe, which is also what
@@ -254,9 +254,9 @@ test( 'a tool can start and stop a site\'s server only once the settings allow i
  * A tool doing a contributor's round on a ticket: link it, build, check out
  * the pull request on it, leave it, unlink, and update trunk.
  *
- * The pull request is the one step the person takes part in: the command
- * opens its preview and is answered only after the preview's own button is
- * pressed, or it is closed.
+ * The pull request and the Trac attachment are the steps the person takes part
+ * in: the command opens the preview and is answered only after the preview's
+ * own button is pressed, or it is closed.
  *
  * Every one of these is the page's own flow, started from outside, so what
  * this asserts is the two things only a launch shows: that the page's
@@ -269,7 +269,7 @@ test( 'a tool can start and stop a site\'s server only once the settings allow i
  * leave the machine: the ticket's pull requests and attachments, and the
  * GitHub account, as in pr-checkout.spec.js.
  */
-test( 'a tool links a ticket, builds, checks out a pull request once the person confirms it, leaves it, unlinks, and updates trunk', async ( { session } ) => {
+test( 'a tool links a ticket, builds, checks out a pull request and applies a patch once the person confirms each, unlinks, and updates trunk', async ( { session } ) => {
 	test.setTimeout( 240_000 );
 	const PR = 7;
 	const site = await makeSite( session, { label: 'worked-site', origin: true } );
@@ -343,6 +343,37 @@ test( 'a tool links a ticket, builds, checks out a pull request once the person 
 	expect( json( 'pr', 'leave' ) ).toMatchObject( { status: 0, ok: true, left: true, ticket: 60001 } );
 	expect( currentBranch( site.dir ) ).toBe( linked.branch );
 	expect( read( site.dir, LOGIN ) ).toBe( '<?php // trunk\n' );
+
+	// INVARIANT — a Trac attachment waits for the person as a pull request
+	// does. Closed, nothing is written and the tool is told the answer was no;
+	// confirmed, it is on disk and built by the time the command answers.
+	const PATCH = 'ticket-60001.diff';
+	const patchText = fs.readFileSync( makePatchFile( session, PATCH, [ { file: 'wp-login.php', from: '<?php // trunk', to: '<?php // from Trac' } ] ), 'utf8' );
+	await app.evaluate( ( { ipcMain }, [ filename, text ] ) => {
+		const url = `https://core.trac.wordpress.org/raw-attachment/ticket/60001/${ filename }`;
+		const answers = {
+			'trac:list-attachments': () => ( { ok: true, status: 'ok', items: [ { filename, url, applyable: true, dateText: '11/10/2026 10:00:00 AM' } ] } ),
+			'trac:fetch-attachment': () => ( { ok: true, text } )
+		};
+		for ( const [ channel, answer ] of Object.entries( answers ) ) {
+			ipcMain.removeHandler( channel );
+			ipcMain.handle( channel, answer );
+		}
+	}, [ PATCH, patchText ] );
+	const patchPreview = page.getByRole( 'dialog', { name: `Apply ${ PATCH }`, exact: true } );
+	const refusing = waitingJson( 'patch', 'apply' );
+	await expect( patchPreview ).toBeVisible( { timeout: 30_000 } );
+	expect( refusing.hasEnded() ).toBe( false );
+	await patchPreview.getByRole( 'button', { name: 'Cancel', exact: true } ).click();
+	expect( await refusing.answer ).toMatchObject( { status: 1, ok: false, code: 'declined' } );
+	expect( read( site.dir, LOGIN ) ).toBe( '<?php // trunk\n' );
+	const applying = waitingJson( 'patch', 'apply' );
+	await expect( patchPreview ).toBeVisible( { timeout: 30_000 } );
+	expect( read( site.dir, LOGIN ) ).toBe( '<?php // trunk\n' );
+	await ui.applyAndRebuildButton( page ).click();
+	expect( await applying.answer ).toMatchObject( { status: 0, ok: true, appliedPatch: PATCH } );
+	expect( read( site.dir, LOGIN ) ).toBe( '<?php // from Trac\n' );
+	expect( json( 'patch', 'apply' ) ).toMatchObject( { status: 1, ok: false, code: 'already-applied' } );
 
 	// INVARIANT — unlinked, the site is on trunk.
 	expect( json( 'ticket', 'unlink' ) ).toMatchObject( { status: 0, ok: true, ticket: null } );

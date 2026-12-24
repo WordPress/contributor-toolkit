@@ -77,7 +77,7 @@ function mountedRow({ initial = row(), results = {}, statuses = [status()], aski
 		readStatus: async () => (remaining.length > 1 ? remaining.shift() : remaining[0]),
 		ticketNamedBy
 	};
-	for (const name of ['toggleDevServer', 'showSite', 'runTerminalCommand', 'linkRef', 'unlinkTicket', 'previewPullRequest', 'previewAttachment', 'loadTracAttachments', 'loadTicketPatches', 'applyPreview', 'leavePullRequest', 'startTrunkUpdate']) presses[name] = press(name);
+	for (const name of ['toggleDevServer', 'showSite', 'runTerminalCommand', 'linkRef', 'unlinkTicket', 'previewPullRequest', 'previewAttachment', 'loadTracAttachments', 'loadTicketPatches', 'leavePullRequest', 'startTrunkUpdate']) presses[name] = press(name);
 	return {
 		pressed,
 		perform: (action, params = {}) => performSiteControl(action, params, { latest: () => ({ snapshot: state.snapshot, presses }), waiters, deps: { pickLatest, askingElsewhere } }),
@@ -582,6 +582,7 @@ test('leaving a pull request presses its button, and is nothing to do with none 
 
 // --- the latest patch ------------------------------------------------------
 
+const PATCH_PREVIEW = { kind: 'patch', number: null, label: '62281.2.diff' };
 const ATTACHMENT = { filename: '62281.2.diff', url: 'https://core.trac.wordpress.org/raw-attachment/ticket/62281/62281.2.diff', applyable: true, dateText: '11/10/2026 10:00:00 AM' };
 
 test('the latest patch needs a ticket, and no patch applied already', async () => {
@@ -611,25 +612,65 @@ test('with nothing on the ticket, or a read of Trac that failed, nothing is appl
 	assert.deepEqual(down.pressed, ['loadTicketPatches', 'loadTracAttachments']);
 });
 
-test('the latest patch on a Trac ticket is read from Trac, previewed, applied by the preview\'s own button, and named by main', async () => {
+test('the latest patch on a Trac ticket is read from Trac, previewed, and applied only once the person confirms it', async () => {
 	const older = { ...ATTACHMENT, filename: '62281.diff', url: `${ATTACHMENT.url}.old`, dateText: '11/01/2026 10:00:00 AM' };
 	const screenshot = { filename: 'before.png', url: 'https://core.trac.wordpress.org/raw-attachment/ticket/62281/before.png', applyable: false, dateText: '11/12/2026 10:00:00 AM' };
 	const site = mountedRow({ statuses: [status({ tracTicket: 62281 }), status({ tracTicket: 62281, appliedPatch: { label: '62281.2.diff' } })] });
 	const reply = site.perform('site.patch.apply-latest');
+	const hasAnswered = watch(reply);
 	await turn();
 	site.render(row({ patches: { attachmentsLoading: true } }));
 	site.render(row({ patches: { attachmentsStatus: 'ok', attachments: [older, screenshot, ATTACHMENT] } }));
 	await turn();
 	// The newest that can be applied: not the older diff, not the screenshot.
-	assert.deepEqual(site.pressed, ['loadTicketPatches', 'loadTracAttachments', { name: 'previewAttachment', args: [ATTACHMENT] }]);
+	// The site comes on screen first, since its preview is drawn only there.
+	const PRESSES = ['loadTicketPatches', 'loadTracAttachments', 'showSite', { name: 'previewAttachment', args: [ATTACHMENT] }];
+	assert.deepEqual(site.pressed, PRESSES);
 
 	site.render(row({ apply: { fetching: ATTACHMENT.url } }));
-	site.render(row({ apply: { preview: { kind: 'patch', number: null, label: '62281.2.diff' } } }));
-	await turn();
-	assert.equal(site.pressed[3], 'applyPreview');
+	site.render(row({ asking: true, apply: { preview: PATCH_PREVIEW } }));
+	assert.equal(await hasAnswered(), false, 'the preview waits for the person');
+	assert.deepEqual(site.pressed, PRESSES, 'and its button is theirs: nothing more is pressed');
+
+	site.render(row({ busy: true, asking: true, apply: { preview: PATCH_PREVIEW } }));
+	assert.equal(await hasAnswered(), false, 'the build after it has not ended');
 	site.render(row({ busy: true }));
 	site.render(row());
 	assert.deepEqual(await reply, { ok: true, result: { appliedPatch: '62281.2.diff' } });
+	assert.deepEqual(site.pressed, PRESSES);
+});
+
+test('a Trac patch whose preview the person closed is declined, and one is not previewed over another site\'s question', async () => {
+	const site = mountedRow({ statuses: [status({ tracTicket: 62281 })] });
+	const reply = site.perform('site.patch.apply-latest');
+	await turn();
+	site.render(row({ patches: { attachmentsLoading: true } }));
+	site.render(row({ patches: { attachmentsStatus: 'ok', attachments: [ATTACHMENT] } }));
+	await turn();
+	site.render(row({ apply: { fetching: ATTACHMENT.url } }));
+	site.render(row({ asking: true, apply: { preview: PATCH_PREVIEW } }));
+	await turn();
+	site.render(row());
+	const declined = await reply;
+	assert.equal(declined.code, 'declined');
+	assert.match(declined.error, /without 62281\.2\.diff being applied/);
+
+	const behind = mountedRow({ statuses: [status({ tracTicket: 62281 })], askingElsewhere: () => true });
+	const held = behind.perform('site.patch.apply-latest');
+	await turn();
+	behind.render(row({ patches: { attachmentsLoading: true } }));
+	behind.render(row({ patches: { attachmentsStatus: 'ok', attachments: [ATTACHMENT] } }));
+	assert.equal((await held).code, 'busy');
+	assert.deepEqual(behind.pressed, ['loadTicketPatches', 'loadTracAttachments'], 'nothing is previewed, and the site stays off screen');
+
+	// The person opened a dialog on this site while Trac was being read.
+	const late = mountedRow({ statuses: [status({ tracTicket: 62281 })] });
+	const overtaken = late.perform('site.patch.apply-latest');
+	await turn();
+	late.render(row({ patches: { attachmentsLoading: true } }));
+	late.render(row({ asking: true, patches: { attachmentsStatus: 'ok', attachments: [ATTACHMENT] } }));
+	assert.equal((await overtaken).code, 'busy');
+	assert.deepEqual(late.pressed, ['loadTicketPatches', 'loadTracAttachments']);
 });
 
 test('a patch that does not apply is refused in the page\'s words, and nothing is said to be applied', async () => {
@@ -667,7 +708,6 @@ test('the latest patch on a GitHub site is its newest pull request, read for thi
 	site.render(row({ asking: true, apply: { preview: PR_PREVIEW } }));
 	// A pull request is confirmed in the window whichever command chose it.
 	assert.equal(await hasAnswered(), false);
-	assert.equal(site.pressed.includes('applyPreview'), false, 'the preview\'s button is the person\'s');
 	site.render(row({ busy: true }));
 	site.render(row());
 	assert.deepEqual(await reply, { ok: true, result: { pullRequest: 9000, checkedOut: true } });

@@ -524,10 +524,10 @@ function applyOutcome() {
 }
 
 // How a preview left for the person to answer ended: they pressed its
-// button, and the checkout that followed ended as any does, or they closed
-// it. Nothing here runs out of patience by itself: a person is given the
-// whole of the wait.
-function confirmedApplyOutcome(matches) {
+// button, and the apply or checkout that followed ended as any does, or they
+// closed it. Nothing here runs out of patience by itself: a person is given
+// the whole of the wait.
+function confirmedApplyOutcome(matches, declined) {
 	const applied = applyOutcome();
 	return (snapshot) => {
 		const reply = applied(snapshot);
@@ -535,8 +535,40 @@ function confirmedApplyOutcome(matches) {
 		if (applied.hasBegun()) return null;
 		const { preview } = snapshot.apply;
 		if (preview && matches(preview)) return null;
-		return refusal('declined', 'The preview was closed in the app’s window without the pull request being checked out.');
+		return refusal('declined', declined);
 	};
+}
+
+/**
+ * Puts somebody else's code in front of the person and waits for their
+ * answer: a pull request or a Trac attachment, whose own install and build
+ * run once it is in the checkout. The preview is a dialog on the page, and
+ * its button is the person's to press; a tool never presses it.
+ *
+ * @param {Object}        ctx
+ * @param {Object}        root0
+ * @param {string}        root0.press    The press that opens the preview.
+ * @param {Object|number} root0.subject  What that press takes.
+ * @param {string|number} root0.key      What the page shows as being fetched meanwhile.
+ * @param {Function}      root0.matches  Whether a preview is this one.
+ * @param {string}        root0.declined What a tool is told when the person closes it.
+ * @return {Promise<Object>} Ok once what they confirmed has ended, or a refusal.
+ */
+async function confirmInWindow(ctx, { press, subject, key, matches, declined }) {
+	// Asked again here: the reads before this, a visit to Trac among them, take
+	// long enough for a command or a dialog of the person's to have begun.
+	const refused = busyRefusal(ctx.latest().snapshot);
+	if (refused) return refused;
+	// The preview is drawn only for the site on screen. A dialog up on another
+	// site is the person's to answer first: coming on screen would put this
+	// preview where that one was.
+	if (ctx.askingElsewhere()) return refusal('busy', 'The app is asking a question about another site in its window, or has its changes open for review. Finish that there, then try again.');
+	ctx.latest().presses.showSite();
+	const previewing = ctx.waiters.wait(previewOutcome(key, matches));
+	ctx.latest().presses[press](subject);
+	const preview = await previewing;
+	if (!preview.ok) return preview;
+	return ctx.waiters.wait(confirmedApplyOutcome(matches, declined));
 }
 
 async function checkoutPullRequest(ctx, params) {
@@ -545,20 +577,13 @@ async function checkoutPullRequest(ctx, params) {
 	const refused = busyRefusal(ctx.latest().snapshot);
 	if (refused) return refused;
 	if ((await siteState(ctx)).pullRequest === number) return ok({ pullRequest: number, checkedOut: false });
-	const isThisOne = (preview) => preview.kind === 'pr' && preview.number === number;
-	// The preview is drawn only for the site on screen, and it is the person
-	// who answers it. A dialog up on another site is theirs to answer first:
-	// coming on screen would put this preview where that one was.
-	if (ctx.askingElsewhere()) return refusal('busy', 'The app is asking a question about another site in its window, or has its changes open for review. Finish that there, then try again.');
-	ctx.latest().presses.showSite();
-	const previewing = ctx.waiters.wait(previewOutcome(number, isThisOne));
-	ctx.latest().presses.previewPullRequest(number);
-	const preview = await previewing;
-	if (!preview.ok) return preview;
-	// The preview is a dialog on the page now, and its button is the
-	// person's to press: a checkout runs the pull request's own install and
-	// build, which is somebody else's code. A tool waits for their answer.
-	const applied = await ctx.waiters.wait(confirmedApplyOutcome(isThisOne));
+	const applied = await confirmInWindow(ctx, {
+		press: 'previewPullRequest',
+		subject: number,
+		key: number,
+		matches: (preview) => preview.kind === 'pr' && preview.number === number,
+		declined: 'The preview was closed in the app’s window without the pull request being checked out.'
+	});
 	if (!applied.ok) return applied;
 	const state = await siteState(ctx);
 	if (state.pullRequest !== number) return refusal('apply-failed', 'The pull request was not checked out. The app’s window says why.');
@@ -620,13 +645,13 @@ async function applyLatestPatch(ctx, _params, { pickLatest }) {
 
 	const attachment = patches.attachments.find((item) => (item.url || item.filename) === latest.key);
 	if (!attachment || !attachment.url) return refusal('no-latest-patch', 'The latest patch on the ticket cannot be fetched. Choose one in the app’s window.');
-	const previewing = ctx.waiters.wait(previewOutcome(attachment.url, (preview) => preview.kind !== 'pr' && preview.label === attachment.filename));
-	ctx.latest().presses.previewAttachment(attachment);
-	const preview = await previewing;
-	if (!preview.ok) return preview;
-	const applying = ctx.waiters.wait(applyOutcome());
-	ctx.latest().presses.applyPreview();
-	const applied = await applying;
+	const applied = await confirmInWindow(ctx, {
+		press: 'previewAttachment',
+		subject: attachment,
+		key: attachment.url,
+		matches: (preview) => preview.kind !== 'pr' && preview.label === attachment.filename,
+		declined: `The preview was closed in the app’s window without ${attachment.filename} being applied.`
+	});
 	if (!applied.ok) return applied;
 	const state = await siteState(ctx);
 	if (state.appliedPatch !== attachment.filename) return refusal('apply-failed', 'The patch was not applied. The app’s window says why.');

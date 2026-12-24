@@ -28,7 +28,8 @@ Out of the box the command can only list your sites and read a site's log. To le
 | --- | --- |
 | List your sites | Create a site |
 | Read a site's `debug.log` | Link and unlink a ticket or issue |
-| | Apply the latest patch, check out or leave a pull request |
+| | Apply the latest patch or check out a pull request, once you confirm it in the window |
+| | Leave a pull request |
 | | Update to the latest trunk |
 | | Run `npm install` and the site's npm scripts |
 | | Start and stop the dev server |
@@ -65,7 +66,7 @@ Each command waits until what it asked for has ended. For a new site, an update 
 | `toolkit create <name> [--project core\|gutenberg] [--folder <path>]` | Creates a site and waits until it is installed and built. Without `--folder` it goes in the folder for new sites from the settings. |
 | `toolkit ticket link <ticket> [site] [--carry]` | Links a Trac ticket or a GitHub issue, by number or address, and switches to its branch. `--carry` brings edits made on trunk into a new ticket. |
 | `toolkit ticket unlink [site]` | Unlinks the ticket and goes back to trunk. The ticket's work stays on its branch. |
-| `toolkit patch apply [site]` | Applies the latest patch on the linked ticket: its newest attachment, or its newest pull request, whichever the app marks **Latest**. A pull request is confirmed in the window first, as `pr checkout` is. |
+| `toolkit patch apply [site]` | Opens the preview of the linked ticket's latest patch in the window and waits for you to confirm it there, then applies it. The latest patch is the ticket's newest attachment or its newest pull request, whichever the app marks **Latest**. |
 | `toolkit pr checkout <number> [site]` | Opens the pull request's preview in the window and waits for you to confirm it there, then checks it out. |
 | `toolkit pr leave [site]` | Leaves the pull request and goes back to where the site was. |
 | `toolkit update [site]` | Updates to the latest trunk, then installs and builds as needed. |
@@ -98,7 +99,7 @@ The `code` says why, so a tool can decide what to do next:
 | `tools-not-allowed` | The switch in **Settings → Tools** is off. It is yours to turn on. |
 | `unknown-site`, `ambiguous-site` | No site, or more than one, matches what was named. `toolkit sites` lists them. |
 | `busy` | The site is in the middle of something: a build, an update, a switch, a question the window is asking you, or your changes open for review, in this site or, for a pull request, in another. Try again when it has finished or been answered. |
-| `declined` | The pull request's preview was closed in the window without checking it out. |
+| `declined` | The preview of the patch or pull request was closed in the window without applying it or checking it out. |
 | `window-not-ready` | The app's window did not open in time, and nothing was started. Try again. |
 | `site-not-open`, `window-closed` | The site is not open in the app's window, or the window was closed or reloaded before it answered. What was asked for may have started: look at the window, or at `toolkit sites`, before asking again. |
 | `not-running` | The app is closed and the command could not open it. Open the app and try again. |
@@ -113,7 +114,7 @@ The `code` says why, so a tool can decide what to do next:
 | `preview-failed` | The app could not read the pull request or the patch to preview it. The error says why. |
 | `no-latest-patch` | The ticket has no patch, or two are too close in time for the app to call one the latest. Choose one in the window. |
 | `trac-failed`, `patches-failed` | Trac or GitHub could not be read. If Trac asked for a human check, answer it in the app's window. |
-| `timed-out` | The app is still working on it, or still waiting for you to confirm a pull request. Look at its window before asking again. |
+| `timed-out` | The app is still working on it, or still waiting for you to confirm a patch or a pull request. Look at its window before asking again. |
 | `script-failed`, `setup-failed`, `update-failed`, `apply-failed`, `server-failed` | The step ran and failed. The error says which, and the app's terminal has the output. |
 
 ## Who can use it
