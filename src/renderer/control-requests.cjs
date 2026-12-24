@@ -41,20 +41,28 @@ const START_GRACE_MS = 20000;
  * a dialog of the page's that waits for the person.
  *
  * The questions are the confirm dialog, the one an update opens over edits
- * in the tree, and a patch or pull request's preview. A yes puts the confirm
- * dialog away before what it started has ended, so that work is counted by
- * its own flag: a discard, the save before an update, a ticket's delete.
+ * in the tree, a patch or pull request's preview, and the review dialog,
+ * whose pull request is made from whatever is checked out when its button is
+ * pressed. A yes puts the confirm dialog away before what it started has
+ * ended, so that work is counted by its own flag: a discard, the save before
+ * an update, a ticket's delete, a pull request being opened.
+ *
+ * `serverHeld` is what the page's own start button is held by, plus the
+ * steps that write what a server would read. It is narrower than `busy`: a
+ * test run in the terminal does not stop a server from starting.
  *
  * @param {Object}  flags
  * @param {boolean} flags.statusLoading
  * @param {boolean} flags.isPending
  * @param {boolean} flags.isDeleting
  * @param {boolean} flags.isUpdating
+ * @param {boolean} flags.updateChecking
  * @param {string}  flags.setupChainState
  * @param {boolean} flags.terminalRunning
  * @param {boolean} flags.isApplying
  * @param {boolean} flags.installing
  * @param {boolean} flags.building
+ * @param {boolean} flags.buildHolds         `buildHoldsStarts`: a build that is not the watch's own first one.
  * @param {boolean} flags.ticketSaving
  * @param {boolean} flags.discarding
  * @param {boolean} flags.dirtySaving
@@ -62,14 +70,17 @@ const START_GRACE_MS = 20000;
  * @param {boolean} flags.confirmOpen
  * @param {boolean} flags.dirtyModalOpen
  * @param {boolean} flags.previewOpen
- * @return {{loading: boolean, held: boolean, busy: boolean, asking: boolean}}
+ * @param {boolean} flags.reviewOpen
+ * @param {boolean} flags.openingPullRequest
+ * @return {{loading: boolean, held: boolean, busy: boolean, asking: boolean, serverHeld: boolean}}
  */
-function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, setupChainState, terminalRunning, isApplying, installing, building, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen, dirtyModalOpen, previewOpen }) {
+function rowActivity({ statusLoading, isPending, isDeleting, isUpdating, updateChecking, setupChainState, terminalRunning, isApplying, installing, building, buildHolds, ticketSaving, discarding, dirtySaving, deletingBranch, confirmOpen, dirtyModalOpen, previewOpen, reviewOpen, openingPullRequest }) {
 	return {
 		loading: Boolean(statusLoading),
 		held: Boolean(isPending || isDeleting || isUpdating || (setupChainState && setupChainState !== 'idle')),
-		busy: Boolean(terminalRunning || isApplying || isUpdating || installing || building || ticketSaving || discarding || dirtySaving || deletingBranch),
-		asking: Boolean(confirmOpen || dirtyModalOpen || previewOpen)
+		busy: Boolean(terminalRunning || isApplying || isUpdating || updateChecking || installing || building || ticketSaving || discarding || dirtySaving || deletingBranch || openingPullRequest),
+		asking: Boolean(confirmOpen || dirtyModalOpen || previewOpen || reviewOpen),
+		serverHeld: Boolean(buildHolds || installing || isApplying || ticketSaving)
 	};
 }
 
@@ -265,6 +276,7 @@ function serverStartPlan(snapshot) {
 	if (server.starting || server.running) return { wait: true };
 	const held = heldBy(snapshot);
 	if (held) return { refuse: held };
+	if (snapshot.serverHeld) return { refuse: refusal('busy', 'The site is being installed, built or switched in the app, and a server started now would serve it half written. Try again when that has finished.') };
 	if (!snapshot.canServe) return { refuse: refusal('not-built', 'The site has not been built yet, so there is nothing to serve. Finish its setup in the app first.') };
 	return { press: true };
 }
@@ -348,14 +360,17 @@ function scriptRefusal(script, allowed) {
 // The question about edits on trunk is a panel on the page and not a dialog,
 // and is held the same way, with one way through: a link to the ticket the
 // question is about, which is the answer `--carry` gives it. `answers` is
-// that ticket, for the one caller that links.
-const ASKING = 'The app is asking a question about this site in its window. Answer it there, then try again.';
+// that ticket, for the one caller that links: as it was written, and the
+// number it names, since `65930` answers a question asked of its address.
+const ASKING = 'The app is asking a question about this site in its window, or has its changes open for review. Finish that there, then try again.';
+const isAnsweredBy = (blocked, answers) => answers !== null
+	&& (blocked.ref === answers.ref || (answers.id !== null && blocked.ticket !== null && String(blocked.ticket) === String(answers.id)));
 function busyRefusal(snapshot, { answers = null } = {}) {
 	const held = heldBy(snapshot);
 	if (held) return held;
 	if (snapshot.asking) return refusal('busy', ASKING);
 	const { blocked } = snapshot.ticket;
-	if (blocked && !(answers !== null && blocked.ref === answers)) return refusal('busy', ASKING);
+	if (blocked && !isAnsweredBy(blocked, answers)) return refusal('busy', ASKING);
 	if (snapshot.busy) return refusal('busy', 'The site is busy in the app: a command, an update or a switch is still running. Try again when it has finished.');
 	return null;
 }
@@ -430,7 +445,7 @@ function switchRefusal(result) {
 
 async function switchTicket(ctx, ref, options) {
 	const { snapshot, presses } = ctx.latest();
-	const refused = busyRefusal(snapshot, { answers: ref === '' ? null : ref });
+	const refused = busyRefusal(snapshot, { answers: ref === '' ? null : { ref, id: presses.ticketNamedBy(ref) } });
 	if (refused) return refused;
 	const result = await (ref === '' ? presses.unlinkTicket() : presses.linkRef(ref, options));
 	// A press the page turned away before it began answers nothing.
@@ -534,7 +549,7 @@ async function checkoutPullRequest(ctx, params) {
 	// The preview is drawn only for the site on screen, and it is the person
 	// who answers it. A dialog up on another site is theirs to answer first:
 	// coming on screen would put this preview where that one was.
-	if (ctx.askingElsewhere()) return refusal('busy', 'The app is asking a question about another site in its window. Answer it there, then try again.');
+	if (ctx.askingElsewhere()) return refusal('busy', 'The app is asking a question about another site in its window, or has its changes open for review. Finish that there, then try again.');
 	ctx.latest().presses.showSite();
 	const previewing = ctx.waiters.wait(previewOutcome(number, isThisOne));
 	ctx.latest().presses.previewPullRequest(number);
@@ -622,22 +637,34 @@ async function applyLatestPatch(ctx, _params, { pickLatest }) {
 // it could not fetch, or it is over. The page asks first when there are
 // edits an update would reset, in a dialog; a tool is told, and the dialog
 // is the person's to answer.
+//
+// Before any of that it looks for edits, a scan that can outlast the grace a
+// press is given on a slow disk. That is a beginning, but not of the update:
+// a scan that ends in neither a question nor an update was turned away.
 function updateOutcome() {
+	let checked = false;
 	let seen = false;
 	const outcome = (snapshot) => {
 		const { update } = snapshot;
 		if (update.dirtyOpen) return refusal('dirty', 'The site has edits an update would reset. The app is asking what to do with them in its window: save them as a patch or discard them there.');
-		if (update.state !== 'idle' || snapshot.busy) {
+		if (update.checking) {
+			checked = true;
+			return null;
+		}
+		if (update.state !== 'idle') {
 			seen = true;
 			return null;
 		}
-		if (!seen) return null;
+		// Busy with the update's first moment, or with whatever took the
+		// terminal before it: which one is known when it ends.
+		if (snapshot.busy) return null;
+		if (!seen) return checked ? refusal('busy', 'The app did not start the update: something else took the site’s terminal first. Try again when it has finished.') : null;
 		if (update.failed) return refusal(mainsCode(update.failed.code, 'update-failed'), (SITE_REFUSALS.includes(update.failed.code) && update.failed.error) || 'The update could not get the latest trunk. Why is in the app’s terminal.');
 		return ok({ updated: Boolean(update.summary) });
 	};
 	// A question asked is a beginning too: it is answered by the first
 	// branch above, before any grace runs out.
-	outcome.hasBegun = () => seen;
+	outcome.hasBegun = () => checked || seen;
 	return outcome;
 }
 

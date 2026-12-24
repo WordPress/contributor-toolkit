@@ -38,12 +38,20 @@ function toolkit( session, ...args ) {
 	return toolkitIn( undefined, session, ...args );
 }
 
+// How long a command that is waited for gets. `spawnSync` stops the worker,
+// and with it the test's own time limit, so a command the app never answers
+// has to be ended here to fail as itself.
+const COMMAND_TIMEOUT_MS = 100_000;
+
 // The same, run in a folder, as a tool working in a checkout runs it.
 function toolkitIn( cwd, session, ...args ) {
 	const shim = shimOf( session );
 	const result = WINDOWS
-		? spawnSync( 'cmd.exe', [ '/d', '/s', '/c', `""${ shim }" ${ args.join( ' ' ) }"` ], { cwd, encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true } )
-		: spawnSync( shim, args, { cwd, encoding: 'utf8' } );
+		? spawnSync( 'cmd.exe', [ '/d', '/s', '/c', `""${ shim }" ${ args.join( ' ' ) }"` ], { cwd, encoding: 'utf8', timeout: COMMAND_TIMEOUT_MS, windowsVerbatimArguments: true, windowsHide: true } )
+		: spawnSync( shim, args, { cwd, encoding: 'utf8', timeout: COMMAND_TIMEOUT_MS } );
+	if ( result.error ) {
+		throw new Error( `toolkit ${ args.join( ' ' ) }: ${ result.error.message }\n${ result.stderr || '' }` );
+	}
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -97,7 +105,11 @@ test( 'the toolkit command lists the open app\'s sites and reads one\'s log, kee
 			workItem: null,
 			branch: 'trunk',
 			pullRequest: null,
+			appliedPatch: null,
 			initialized: true,
+			installFailed: false,
+			buildFailed: false,
+			updateIncomplete: false,
 			server: { running: false, url: null },
 		} ],
 	} );
@@ -439,4 +451,16 @@ test( 'a tool cannot switch a site\'s ticket while the window is asking what to 
 	expect( second.branch ).not.toBe( first.branch );
 	expect( json( 'ticket', 'link', '60001' ) ).toMatchObject( { status: 0, ok: true, ticket: 60001 } );
 	expect( read( site.dir, LOGIN ) ).toBe( EDIT );
+
+	// INVARIANT — a review of the changes holds a tool too: the pull request
+	// opened from it is made from whatever is checked out when its button is
+	// pressed. Closed, the site takes a tool's switch again.
+	await ui.reviewChangesButton( page ).click();
+	const review = page.getByRole( 'dialog', { name: 'Review & submit changes', exact: true } );
+	await expect( review ).toBeVisible();
+	expect( json( 'ticket', 'link', '60002' ) ).toMatchObject( { status: 1, ok: false, code: 'busy' } );
+	expect( currentBranch( site.dir ) ).toBe( first.branch );
+	await page.keyboard.press( 'Escape' );
+	await expect( review ).toHaveCount( 0 );
+	expect( json( 'ticket', 'link', '60002' ) ).toMatchObject( { status: 0, ok: true, ticket: 60002 } );
 } );

@@ -32,6 +32,9 @@ export function usePullRequest({ sitePath, confirm }) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [stage, setStage] = useState('');
+  // Whether an attempt is still going. `stage` does not say: it is cleared when
+  // the dialog opens again during one.
+  const [opening, setOpening] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -127,6 +130,7 @@ export function usePullRequest({ sitePath, confirm }) {
     setError(null);
     setResult(null);
     setStage('forking');
+    setOpening(true);
     // Subscribed only for the duration of the attempt: the event carries a site
     // path because one main process serves every open site, and a stale
     // listener would move another site's spinner.
@@ -150,6 +154,7 @@ export function usePullRequest({ sitePath, confirm }) {
       setError({ reason: 'error', error: e && e.message ? e.message : String(e) });
     } finally {
       setStage('');
+      setOpening(false);
       unsubscribe();
     }
   };
@@ -172,6 +177,7 @@ export function usePullRequest({ sitePath, confirm }) {
     title,
     notes,
     stage,
+    opening,
     result,
     error,
     linkCopied,

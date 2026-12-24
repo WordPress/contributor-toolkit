@@ -9369,7 +9369,7 @@ test('the control channel offers reads only, and sites.list answers from the sto
 	const settings = fakeSettingsStore({
 		sites: [onTicket, gone],
 		siteMeta: {
-			[onTicket]: { label: 'Login fix', tracTicket: 62281, currentBranch: 'trunk', initialized: true },
+			[onTicket]: { label: 'Login fix', tracTicket: 62281, currentBranch: 'trunk', initialized: true, buildFailed: true, branches: { 'ticket/62281': { appliedPatch: { label: '62281.diff', text: 'a patch' } } } },
 			[gone]: { projectType: 'gutenberg', currentBranch: 'pr/7' },
 			// A record with no entry in `sites` is not a site.
 			'/sites/forgotten': { label: 'Forgotten' }
@@ -9394,7 +9394,11 @@ test('the control channel offers reads only, and sites.list answers from the sto
 				workItem: { provider: 'trac', id: 62281 },
 				branch: 'ticket/62281',
 				pullRequest: null,
+				appliedPatch: '62281.diff',
 				initialized: true,
+				installFailed: false,
+				buildFailed: true,
+				updateIncomplete: false,
 				server: { running: false, url: null }
 			},
 			{
@@ -9404,7 +9408,11 @@ test('the control channel offers reads only, and sites.list answers from the sto
 				workItem: null,
 				branch: 'pr/7',
 				pullRequest: 7,
+				appliedPatch: null,
 				initialized: false,
+				installFailed: false,
+				buildFailed: false,
+				updateIncomplete: false,
 				server: { running: false, url: null }
 			}
 		]

@@ -28,6 +28,7 @@ const {
 	performAppControl
 } = require('../../src/renderer/control-requests.cjs');
 const { pickLatest } = require('../../src/latest-patch.cjs');
+const { workItemProvider } = require('../../src/work-item.cjs');
 
 const URL = 'http://127.0.0.1:9400';
 const CORE_SCRIPTS = ['build', 'build:dev', 'dev', 'test', 'watch', 'grunt'];
@@ -39,13 +40,14 @@ function row(changes = {}) {
 		held: false,
 		busy: false,
 		asking: false,
+		serverHeld: false,
 		canServe: true,
 		scripts: CORE_SCRIPTS,
 		server: { running: false, starting: false, url: '', failure: '' },
 		ticket: { blocked: null },
 		apply: { fetching: null, preview: null, error: '', errorCode: null, conflict: '' },
 		patches: { isTrac: true, prs: [], prsStatus: 'ok', prRankComplete: true, prsLoading: false, attachments: [], attachmentsStatus: null, attachmentsLoading: false },
-		update: { state: 'idle', dirtyOpen: false, failed: null, summary: null }
+		update: { state: 'idle', checking: false, dirtyOpen: false, failed: null, summary: null }
 	};
 	const next = { ...base, ...changes };
 	for (const key of ['server', 'ticket', 'apply', 'patches', 'update']) next[key] = { ...base[key], ...(changes[key] || {}) };
@@ -54,6 +56,9 @@ function row(changes = {}) {
 
 // What main says of the site, which the actions ask for before and after.
 const status = (changes = {}) => ({ tracTicket: null, pullRequest: null, appliedPatch: null, buildFailed: false, installFailed: false, updateIncomplete: false, ...changes });
+
+// The number a reference names, by the parser index.jsx hands over.
+const ticketNamedBy = (ref) => { const parsed = workItemProvider('trac').parseRef(ref); return parsed.ok ? parsed.id : null; };
 
 // A row as index.jsx wires one. `presses` are recorded and can be given a
 // result; `render` is what a render does, handing the new state over.
@@ -69,7 +74,8 @@ function mountedRow({ initial = row(), results = {}, statuses = [status()], aski
 		return typeof results[name] === 'function' ? results[name](...args) : results[name];
 	};
 	const presses = {
-		readStatus: async () => (remaining.length > 1 ? remaining.shift() : remaining[0])
+		readStatus: async () => (remaining.length > 1 ? remaining.shift() : remaining[0]),
+		ticketNamedBy
 	};
 	for (const name of ['toggleDevServer', 'showSite', 'runTerminalCommand', 'linkRef', 'unlinkTicket', 'previewPullRequest', 'previewAttachment', 'loadTracAttachments', 'loadTicketPatches', 'applyPreview', 'leavePullRequest', 'startTrunkUpdate']) presses[name] = press(name);
 	return {
@@ -87,7 +93,7 @@ function mountedRow({ initial = row(), results = {}, statuses = [status()], aski
 const turn = async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
 test('a request goes to the row of the site it names, and a site with no row is refused', async () => {
-	const registry = createControlRegistry();
+	const registry = createControlRegistry({ rowWaitMs: 20 });
 	const asked = [];
 	const unregister = registry.register('/sites/wp', async (action, params) => { asked.push({ action, params }); return { ok: true, result: { url: URL } }; });
 
@@ -151,6 +157,12 @@ test('start presses the button on a built site with no server, and nothing else'
 	assert.deepEqual(serverStartPlan(row({ server: { starting: true } })), { wait: true });
 	assert.equal(serverStartPlan(row({ canServe: false })).refuse.code, 'not-built');
 	assert.equal(serverStartPlan(row({ held: true })).refuse.code, 'busy');
+	// An install, a build or a switch is writing what the server would read.
+	// A start already on its way is still waited for: its watch is building.
+	assert.equal(serverStartPlan(row({ serverHeld: true })).refuse.code, 'busy');
+	assert.deepEqual(serverStartPlan(row({ serverHeld: true, server: { starting: true } })), { wait: true });
+	// A test run in the terminal is busy, and stops no server.
+	assert.deepEqual(serverStartPlan(row({ busy: true })), { press: true });
 	assert.equal(serverStartPlan(row({ held: true, server: { running: true, url: URL } })).done.result.url, URL);
 });
 
@@ -286,7 +298,7 @@ test('a switch that puts a pull request back is not over until its rebuild is, a
 	});
 	// The row was idle when asked; the switch took the lock.
 	const reply = performSiteControl('site.ticket.link', { ref: '62281' }, {
-		latest: (() => { let asked = 0; return () => ({ snapshot: asked++ === 0 ? row() : row({ busy: true }), presses: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'pr/9000', rebuilding: true }), readStatus: async () => status({ tracTicket: 62281, buildFailed: true }) } }); })(),
+		latest: (() => { let asked = 0; return () => ({ snapshot: asked++ === 0 ? row() : row({ busy: true }), presses: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'pr/9000', rebuilding: true }), ticketNamedBy, readStatus: async () => status({ tracTicket: 62281, buildFailed: true }) } }); })(),
 		waiters: site.waiters
 	});
 	let answered = false;
@@ -302,7 +314,7 @@ test('a switch that puts a pull request back is not over until its rebuild is, a
 test('a switch whose rebuild did not end is answered with why, and not as done', async () => {
 	const site = mountedRow({ initial: row({ busy: true }) });
 	const reply = performSiteControl('site.ticket.link', { ref: '62281' }, {
-		latest: (() => { let asked = 0; return () => ({ snapshot: asked++ === 0 ? row() : row({ busy: true }), presses: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'pr/9000', rebuilding: true }), readStatus: async () => status({ tracTicket: 62281 }) } }); })(),
+		latest: (() => { let asked = 0; return () => ({ snapshot: asked++ === 0 ? row() : row({ busy: true }), presses: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'pr/9000', rebuilding: true }), ticketNamedBy, readStatus: async () => status({ tracTicket: 62281 }) } }); })(),
 		waiters: site.waiters
 	});
 	await turn();
@@ -326,7 +338,7 @@ test('a site whose page is asking a question starts nothing a tool asks for', as
 test('the question about edits on trunk holds a tool too, except a link to the ticket it is about', async () => {
 	// The panel is not a dialog, and what it would do when answered was
 	// decided for the ticket it names.
-	const asked = () => mountedRow({ initial: row({ ticket: { blocked: { files: 2, ref: '62281' } } }), statuses: [status({ pullRequest: { number: 1 } })], results: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'ticket/62281', rebuilding: false }) } });
+	const asked = () => mountedRow({ initial: row({ ticket: { blocked: { files: 2, ref: '62281', ticket: 62281 } } }), statuses: [status({ pullRequest: { number: 1 } })], results: { linkRef: async () => ({ ok: true, ticket: 62281, branch: 'ticket/62281', rebuilding: false }) } });
 	for (const [action, params] of [['site.ticket.link', { ref: '70000' }], ['site.pr.checkout', { number: 9000 }], ['site.pr.leave', {}], ['site.trunk.update', {}], ['site.script.run', { script: 'build' }]]) {
 		const site = asked();
 		const reply = await site.perform(action, params);
@@ -338,6 +350,13 @@ test('the question about edits on trunk holds a tool too, except a link to the t
 	const carried = asked();
 	assert.equal((await carried.perform('site.ticket.link', { ref: '62281', carry: true })).ok, true);
 	assert.deepEqual(carried.pressed, [{ name: 'linkRef', args: ['62281', { carryTrunkWork: true }] }]);
+	// It is the ticket that is compared, not how it was written.
+	const address = 'https://core.trac.wordpress.org/ticket/62281';
+	const byAddress = asked();
+	assert.equal((await byAddress.perform('site.ticket.link', { ref: address, carry: true })).ok, true);
+	assert.deepEqual(byAddress.pressed, [{ name: 'linkRef', args: [address, { carryTrunkWork: true }] }]);
+	assert.equal((await asked().perform('site.ticket.link', { ref: address.replace('62281', '70000'), carry: true })).code, 'busy');
+	assert.equal((await asked().perform('site.ticket.link', { ref: 'not a ticket', carry: true })).code, 'busy');
 });
 
 test('a pull request is not previewed while another site has a dialog up, which coming on screen would hide', async () => {
@@ -785,21 +804,25 @@ test('a new site is ready when it is installed and built, and a setup that faile
 // --- what the review of this found ------------------------------------------
 
 test('what a row is in the middle of is read from the flags its page is drawn from', () => {
-	const idle = { statusLoading: false, isPending: false, isDeleting: false, isUpdating: false, setupChainState: 'idle', terminalRunning: false, isApplying: false, installing: false, building: false, ticketSaving: false, discarding: false, dirtySaving: false, deletingBranch: null, confirmOpen: false, dirtyModalOpen: false, previewOpen: false };
-	const nothing = { loading: false, held: false, busy: false, asking: false };
+	const idle = { statusLoading: false, isPending: false, isDeleting: false, isUpdating: false, updateChecking: false, setupChainState: 'idle', terminalRunning: false, isApplying: false, installing: false, building: false, buildHolds: false, ticketSaving: false, discarding: false, dirtySaving: false, deletingBranch: null, confirmOpen: false, dirtyModalOpen: false, previewOpen: false, reviewOpen: false, openingPullRequest: false };
+	const nothing = { loading: false, held: false, busy: false, asking: false, serverHeld: false };
 	assert.deepEqual(rowActivity(idle), nothing);
 	assert.deepEqual(rowActivity({ ...idle, statusLoading: true }), { ...nothing, loading: true });
 	for (const flag of ['isPending', 'isDeleting']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, held: true }, flag);
 	assert.deepEqual(rowActivity({ ...idle, setupChainState: 'installing' }), { ...nothing, held: true });
 	// A discard, the save before an update and a ticket's delete go on after
 	// the dialog that confirmed them has closed: each is work by its own flag.
-	for (const flag of ['terminalRunning', 'isApplying', 'installing', 'building', 'ticketSaving', 'discarding', 'dirtySaving']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, busy: true }, flag);
+	for (const flag of ['terminalRunning', 'building', 'discarding', 'dirtySaving', 'updateChecking', 'openingPullRequest']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, busy: true }, flag);
+	// These also write what a server would read.
+	for (const flag of ['isApplying', 'installing', 'ticketSaving']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, busy: true, serverHeld: true }, flag);
+	assert.deepEqual(rowActivity({ ...idle, building: true, buildHolds: true }), { ...nothing, busy: true, serverHeld: true });
 	assert.deepEqual(rowActivity({ ...idle, deletingBranch: 'ticket/62281' }), { ...nothing, busy: true });
 	// An update holds the site and is work that ends: both.
 	assert.deepEqual(rowActivity({ ...idle, isUpdating: true }), { ...nothing, held: true, busy: true });
 	// Each dialog that waits for the person is a question: the confirm, the
-	// one an update opens over edits in the tree, and a preview.
-	for (const flag of ['confirmOpen', 'dirtyModalOpen', 'previewOpen']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, asking: true }, flag);
+	// one an update opens over edits in the tree, a preview, and the review
+	// a pull request is opened from.
+	for (const flag of ['confirmOpen', 'dirtyModalOpen', 'previewOpen', 'reviewOpen']) assert.deepEqual(rowActivity({ ...idle, [flag]: true }), { ...nothing, asking: true }, flag);
 });
 
 test('a request for a site whose row is still being mounted waits for it, and is refused only if none comes', async () => {
@@ -843,6 +866,36 @@ test('a press the page turned away without a word is answered as busy, not waite
 	await new Promise((resolve) => setTimeout(resolve, 60));
 	began.settle(row({ update: { summary: {} } }));
 	assert.deepEqual(await running, { ok: true, result: { updated: true, upToDate: false } });
+});
+
+test('an update still looking for edits is waited for, and one turned away after that look is not called done', async () => {
+	const looking = row({ busy: true, update: { checking: true } });
+	const started = async () => {
+		const waiters = createOutcomeWaiters({ startGraceMs: 30 });
+		waiters.settle(row());
+		const reply = performSiteControl('site.trunk.update', {}, { latest: () => ({ snapshot: row(), presses: { startTrunkUpdate: () => {}, readStatus: async () => status() } }), waiters });
+		await turn();
+		waiters.settle(looking);
+		// The look outlasts the grace a press is given.
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		return { waiters, reply };
+	};
+
+	const updated = await started();
+	updated.waiters.settle(row({ busy: true, update: { state: 'fetching' } }));
+	updated.waiters.settle(row({ update: { summary: {} } }));
+	assert.deepEqual(await updated.reply, { ok: true, result: { updated: true, upToDate: false } });
+
+	const asked = await started();
+	asked.waiters.settle(row({ update: { dirtyOpen: true } }));
+	assert.equal((await asked.reply).code, 'dirty');
+
+	// A command took the terminal during the look: the page starts nothing,
+	// and that command's end is not the update's.
+	const turnedAway = await started();
+	turnedAway.waiters.settle(row({ busy: true }));
+	turnedAway.waiters.settle(row());
+	assert.equal((await turnedAway.reply).code, 'busy');
 });
 
 test('a new site is not called ready while its row still has its first build running', async () => {

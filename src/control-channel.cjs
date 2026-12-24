@@ -19,6 +19,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 
 // A request is an action name and a few short parameters. Anything longer is
@@ -27,6 +28,10 @@ const MAX_REQUEST_BYTES = 64 * 1024;
 
 // How long a client that connected has to say what it wants.
 const REQUEST_TIMEOUT_MS = 5000;
+
+// The longest path a socket can have on macOS: 104 bytes, with the zero that
+// ends it. A longer one is cut short without a word.
+const MAX_SOCKET_PATH_BYTES = 103;
 
 // Every `code` a refusal can carry, for the CLI and for tests.
 const REFUSAL_CODES = {
@@ -41,7 +46,11 @@ const REFUSAL_CODES = {
  * command, which has no other way to find it.
  *
  * On macOS and Linux it is a file in the profile directory, which is the
- * user's own, so nobody else can put a socket there first.
+ * user's own, so nobody else can put a socket there first. On macOS a
+ * long account name leaves no room for that, and the file is in the temporary
+ * directory instead, which there is the user's own as well. Elsewhere that
+ * directory is shared, and another account could take the name once the app
+ * has quit, so a profile that deep has no command.
  *
  * A named pipe has no directory. Its name is in a namespace every account on
  * the machine shares, so a name that could be worked out from the profile
@@ -52,14 +61,17 @@ const REFUSAL_CODES = {
  * @param {Object} root0
  * @param {string} root0.userData   What `app.getPath('userData')` answered.
  * @param {string} [root0.platform] `process.platform`.
- * @param {string} [root0.nonce]    The random part of a pipe's name; a new one unless given.
+ * @param {string} [root0.nonce]    The random part of a name; a new one unless given.
+ * @param {string} [root0.tmpDir]   `os.tmpdir()`.
  * @return {string} A socket path, or a pipe name on Windows.
  */
-function controlEndpoint({ userData, platform = process.platform, nonce = crypto.randomBytes(16).toString('hex') }) {
+function controlEndpoint({ userData, platform = process.platform, nonce = crypto.randomBytes(16).toString('hex'), tmpDir = os.tmpdir() }) {
 	if (platform === 'win32') return `\\\\.\\pipe\\wpct-control-${nonce}`;
 	// path.posix, like nodeExecPath in node-shims.cjs: the platform is
 	// injected, so the suite runs this branch on Windows too.
-	return path.posix.join(userData, 'control.sock');
+	const inProfile = path.posix.join(userData, 'control.sock');
+	if (platform !== 'darwin' || Buffer.byteLength(inProfile) <= MAX_SOCKET_PATH_BYTES) return inProfile;
+	return path.posix.join(tmpDir, `wpct-${nonce}.sock`);
 }
 
 /**

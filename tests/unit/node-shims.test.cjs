@@ -315,6 +315,40 @@ test('a percent sign in a Windows CLI shim\'s arguments is doubled, which a batc
 	assert.ok(win.includes('"--shim" "C:\\Users\\100%%\\bin\\toolkit.cmd" %*'));
 });
 
+// cmd.exe reads a batch file in the console's code page, so a letter outside
+// ASCII in it names another folder (#764).
+const JOSE = { USERPROFILE: 'C:\\Users\\José', APPDATA: 'C:\\Users\\José\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\José\\AppData\\Local' };
+test('a Windows CLI shim names a user folder outside ASCII by its variable', () => {
+	const shimFor = (execPath, env = JOSE) => cliShim({
+		execPath, compatPath: null, cliPath: 'c:\\users\\josé\\AppData\\Local\\Programs\\100%\\cli.cjs',
+		cliArgs: ['--shim', 'C:\\Users\\José\\AppData\\Roaming\\Toolkit\\bin\\toolkit.cmd'], platform: 'win32', env
+	});
+	const shim = shimFor('C:\\Users\\José\\apps\\Toolkit.exe');
+	assert.ok(shim.includes('"%USERPROFILE%\\apps\\Toolkit.exe" "%LOCALAPPDATA%\\Programs\\100%%\\cli.cjs" "--shim" "%APPDATA%\\Toolkit\\bin\\toolkit.cmd" %*'), shim);
+	// A path any console can read is written whole, and so is one no
+	// variable covers.
+	assert.ok(shimFor('C:\\Program Files\\Toolkit.exe').includes('"C:\\Program Files\\Toolkit.exe"'));
+	assert.ok(shimFor('D:\\José\\Toolkit.exe').includes('"D:\\José\\Toolkit.exe"'));
+	assert.ok(shimFor('C:\\Users\\Joséphine\\Toolkit.exe').includes('"C:\\Users\\Joséphine\\Toolkit.exe"'));
+});
+
+test('on Windows, a CLI shim under a user folder outside ASCII runs in a console of any code page', { skip: process.platform !== 'win32' && 'runs a batch file' }, () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wptk-shim-'));
+	try {
+		const profile = path.join(dir, 'José');
+		fs.mkdirSync(profile);
+		const cli = path.join(profile, 'cli.js');
+		fs.writeFileSync(cli, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+		const env = { ...process.env, USERPROFILE: profile, APPDATA: path.join(profile, 'Roaming'), LOCALAPPDATA: path.join(profile, 'Local') };
+		const shim = path.join(dir, 'toolkit.cmd');
+		fs.writeFileSync(shim, cliShim({ execPath: process.execPath, compatPath: null, cliPath: cli, cliArgs: ['--shim', path.join(profile, 'bin', 'toolkit.cmd')], platform: 'win32', env }));
+		const ran = spawnSync('cmd.exe', ['/d', '/s', '/c', `"chcp 437 >nul & "${shim}" sites"`], { env, encoding: 'utf8', windowsVerbatimArguments: true });
+		assert.deepEqual(JSON.parse(ran.stdout), ['--shim', path.join(profile, 'bin', 'toolkit.cmd'), 'sites'], ran.stderr);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 // An AppImage's mount, and the binary in it, are gone once the app quits
 // (#764): the shim is all that is left, and it answers for a closed app.
 test('a CLI shim told its binary can go says the app is closed when it has, as JSON when asked', { skip: process.platform === 'win32' && 'runs a bash shim' }, () => {

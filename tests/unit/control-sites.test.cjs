@@ -14,7 +14,11 @@ test('a site with nothing linked is described by its folder, its project and its
 		workItem: null,
 		branch: 'trunk',
 		pullRequest: null,
+		appliedPatch: null,
 		initialized: false,
+		installFailed: false,
+		buildFailed: false,
+		updateIncomplete: false,
 		server: { running: false, url: null }
 	});
 });
@@ -32,6 +36,12 @@ test('the work item carries its provider, so a Trac ticket and a GitHub issue ar
 
 test('a pull request that is checked out is named', () => {
 	assert.equal(describeSite({ sitePath: '/sites/wp', branch: 'pr/9000', pullRequest: 9000 }).pullRequest, 9000);
+});
+
+test('a patch that is applied is named, and what failed last is said', () => {
+	const site = describeSite({ sitePath: '/sites/wp', meta: { installFailed: true, buildFailed: true, updateIncomplete: true }, branch: 'ticket/62281', appliedPatch: '62281.diff' });
+	assert.equal(site.appliedPatch, '62281.diff');
+	assert.deepEqual([site.installFailed, site.buildFailed, site.updateIncomplete], [true, true, true]);
 });
 
 test('a server is running once it has a process, and has an address once it has said one', () => {
