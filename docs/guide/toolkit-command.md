@@ -116,6 +116,6 @@ The `code` says why, so a tool can decide what to do next:
 
 ## Who can use it
 
-Programs on this computer that can read the app's data folder, which is yours. The command talks to the app over a local socket in that folder, not over the network, so a web page or another computer cannot reach it. On Windows it is a named pipe whose name changes each time the app starts and is only written into that folder. On macOS or Linux, when that folder's path is too long for a socket, the socket is in the temporary folder instead, under a name that changes the same way.
+Programs on this computer that can read the app's data folder, which is yours. The command talks to the app over a local socket in that folder, not over the network, so a web page or another computer cannot reach it. On Windows it is a named pipe whose name changes each time the app starts and is only written into that folder. On macOS, when that folder's path is too long for a socket, the socket is in your account's own temporary folder instead, under a name that changes the same way.
 
 The switch is your consent, not a lock. It is kept in the app's settings file in that same folder, so it stops a tool that asks the app, which is what a well-behaved tool does; it does not stop a program that is already able to change your files. With the switch on, `toolkit create --folder` makes a site in whatever folder the tool names.
