@@ -69,6 +69,20 @@ test('the endpoint is a socket in the profile, and on Windows a pipe nobody can 
 	assert.equal(controlEndpoint({ userData, platform: 'win32', nonce: 'abc' }), '\\\\.\\pipe\\wpct-control-abc');
 });
 
+test('on macOS, a profile whose path is too long for a socket gets one in the temporary directory, that can be listened on', async (t) => {
+	const userData = `/Users/${'a'.repeat(90)}/Toolkit`;
+	const options = { userData, platform: 'darwin', tmpDir: '/tmp/private' };
+	assert.equal(controlEndpoint({ ...options, nonce: 'abc' }), '/tmp/private/wpct-abc.sock');
+	assert.notEqual(controlEndpoint(options), controlEndpoint(options));
+	// Bytes are what is limited, not letters.
+	assert.match(controlEndpoint({ ...options, userData: `/Users/${'é'.repeat(45)}` }), /^\/tmp\/private\//);
+	// Elsewhere that directory is shared, and the name could be taken.
+	assert.equal(controlEndpoint({ ...options, platform: 'linux' }), `${userData}/control.sock`);
+	if (process.platform !== 'darwin') return;
+	const server = await startControlServer({ endpoint: controlEndpoint({ userData }), actions: { ping: async () => 'pong' } });
+	t.after(() => server.close());
+});
+
 test('the command is written into the profile, with the extension Windows needs', () => {
 	assert.equal(cliShimPath({ userData: '/Users/dev/Toolkit', platform: 'darwin' }), '/Users/dev/Toolkit/bin/toolkit');
 	assert.equal(cliShimPath({ userData: 'C:\\Users\\dev\\Toolkit', platform: 'win32' }), 'C:\\Users\\dev\\Toolkit\\bin\\toolkit.cmd');

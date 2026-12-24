@@ -20,7 +20,11 @@ const SITE = {
 	workItem: { provider: 'trac', id: 62281 },
 	branch: 'ticket/62281',
 	pullRequest: null,
+	appliedPatch: null,
 	initialized: true,
+	installFailed: false,
+	buildFailed: false,
+	updateIncomplete: false,
 	server: { running: true, url: 'http://127.0.0.1:9400' }
 };
 
@@ -79,6 +83,13 @@ test('the options and the command can come in any order, and help needs no app',
 	assert.equal(parseArgs(['--json', 'sites', '--endpoint', ENDPOINT]).json, true);
 	assert.equal(parseArgs(['--json', 'sites', '--endpoint', ENDPOINT]).endpoint, ENDPOINT);
 	for (const argv of [[], ['-h'], ['--endpoint', ENDPOINT], ['help']]) assert.equal(parseArgs(argv).command, 'help');
+	// Asked of a command, help is printed and the command is not run.
+	for (const argv of [['update', '--help'], ['create', 'Demo', '-h'], ['ticket', '--help'], ['--help', 'update'], ['run', 'build', 'wp', '--help']]) {
+		const helped = await runWith(['--endpoint', ENDPOINT, ...argv], { ok: true, result: {} });
+		assert.equal(helped.code, EXIT.OK, argv.join(' '));
+		assert.equal(helped.out, USAGE, argv.join(' '));
+		assert.deepEqual(helped.sent, [], argv.join(' '));
+	}
 
 	const result = await runWith([], { ok: true, result: {} });
 	assert.equal(result.code, EXIT.OK);
@@ -145,6 +156,11 @@ test('the listing names an issue, a pull request and a server that has no addres
 	assert.match(formatSites([{ ...SITE, project: 'gutenberg', workItem: { provider: 'github-issue', id: 70123 }, branch: 'issue/70123' }]), /Work: {4}GitHub issue #70123 \(branch issue\/70123\)/);
 	assert.match(formatSites([{ ...SITE, branch: 'pr/9000', pullRequest: 9000 }]), /Work: {4}pull request #9000 \(branch pr\/9000\)/);
 	assert.match(formatSites([{ ...SITE, server: { running: true, url: null } }]), /Server: {2}starting/);
+	assert.match(formatSites([{ ...SITE, appliedPatch: '62281.2.diff' }]), /Patch: {3}62281\.2\.diff/);
+	assert.doesNotMatch(formatSites([SITE]), /Patch:|Problem:/);
+	assert.match(formatSites([{ ...SITE, installFailed: true, updateIncomplete: true }]), /Problem: the last npm install failed/);
+	assert.match(formatSites([{ ...SITE, buildFailed: true, updateIncomplete: true }]), /Problem: the last build failed/);
+	assert.match(formatSites([{ ...SITE, updateIncomplete: true }]), /Problem: the last update has not been installed and built/);
 	assert.match(formatSites([]), /No sites yet/);
 });
 
