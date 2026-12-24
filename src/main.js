@@ -3323,6 +3323,7 @@ async function startControlChannel() {
 			compatPath: null,
 			cliPath: path.join(__dirname, 'cli.cjs'),
 			cliArgs: ['--endpoint', endpoint, ...reopen],
+			env: process.env,
 			goneMessage: appImage ? 'The WordPress Contributor Toolkit is not running. Open it and try again.' : null
 		});
 		await fs.promises.mkdir(path.dirname(shimPath), { recursive: true });
