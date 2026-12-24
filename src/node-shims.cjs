@@ -40,6 +40,38 @@ function requireArgs(compatPath) {
 	return compatPath ? `--require "${compatPath}" ` : '';
 }
 
+// Arguments the app itself puts between a CLI and the caller's own, each one
+// quoted. The `toolkit` shim (#764) is the one user: it tells the CLI where
+// this profile's app listens, and a profile's path is the person's to choose.
+// Double quotes keep a space in one argument and still read some characters:
+// bash expands `$` and a backtick, and a batch file expands `%`. Those are
+// escaped, so the argument the CLI gets is the one that was written.
+// endpointInShim in cli.cjs reads the bash form back.
+const bashQuoted = (arg) => `"${String(arg).replace(/[\\$`"]/g, '\\$&')}"`;
+const cmdEscaped = (arg) => String(arg).replace(/%/g, '%%');
+
+// A path as a batch file can hold it. cmd.exe reads the file in the console's
+// code page and not as UTF-8, so a letter outside ASCII, as in the folder of a
+// user named José, would name another folder. Windows keeps those folders in
+// variables, which cmd.exe expands without reading them from the file; a path
+// that has such a letter anywhere else is left as it is.
+const WINDOWS_FOLDERS = ['LOCALAPPDATA', 'APPDATA', 'USERPROFILE'];
+const isAscii = (text) => !/[^\x00-\x7f]/.test(text);  
+function cmdPath(target, env) {
+	const text = String(target);
+	if (isAscii(text)) return cmdEscaped(text);
+	for (const name of WINDOWS_FOLDERS) {
+		const folder = env[name];
+		if (!folder || !text.toLowerCase().startsWith(`${folder.toLowerCase()}\\`)) continue;
+		const rest = text.slice(folder.length);
+		if (isAscii(rest)) return `%${name}%${cmdEscaped(rest)}`;
+	}
+	return cmdEscaped(text);
+}
+function quotedArgs(args, quoted) {
+	return args.map((arg) => `${quoted(arg)} `).join('');
+}
+
 // On macOS, a signed Electron removes NODE_OPTIONS from a process that
 // something outside the app started, and every shim is a bash script: a build
 // that sets `NODE_OPTIONS=--import=…` for a child lost it, and the child failed
@@ -80,24 +112,56 @@ const NODE_OPTIONS_ARGS = [
 	''
 ].join('\n');
 
+// What a shim does when the binary it names is not there, for a shim that
+// outlives it: the `toolkit` command of an AppImage (#764). The image runs
+// from a mount that is gone once the app quits, and the binary and the CLI go
+// with it, so the shim can run nothing and says so itself, in the words and
+// the exit code the CLI has for an app that is closed, and as JSON on stdout
+// for a caller that asked for JSON.
+function goneGuard(execPath, message) {
+	const single = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
+	return [
+		`if [ ! -x "${execPath}" ]; then`,
+		'\tcase " $* " in',
+		`\t\t*" --json "*) printf '%s\\n' ${single(JSON.stringify({ ok: false, code: 'not-running', error: message }))} ;;`,
+		`\t\t*) printf '%s\\n' ${single(message)} >&2 ;;`,
+		'\tesac',
+		'\texit 1',
+		'fi',
+		''
+	].join('\n');
+}
+
 // POSIX shims are bash scripts. The compat path is interpolated into a quoted
 // argument, so spaces are safe; unlike NODE_OPTIONS, nothing re-tokenises it.
-function posixShim({ execPath, compatPath, cliPath = null, forwardNodeOptions = false }) {
+function posixShim({ execPath, compatPath, cliPath = null, cliArgs = [], forwardNodeOptions = false, goneMessage = null }) {
 	const flag = compatPath ? `${COMPAT_FLAG}=1 ` : '';
-	const cli = cliPath ? `"${cliPath}" ` : '';
+	const cli = cliPath ? `"${cliPath}" ${quotedArgs(cliArgs, bashQuoted)}` : '';
 	const prelude = forwardNodeOptions ? NODE_OPTIONS_ARGS : '';
 	// Guarded, since bash before 4.4 calls an empty array unbound under `set -u`.
 	const options = forwardNodeOptions ? '${wptk_opts[@]+"${wptk_opts[@]}"} ' : '';
-	return `#!/usr/bin/env bash\n${prelude}${flag}ELECTRON_RUN_AS_NODE=1 "${execPath}" ${requireArgs(compatPath)}${options}${cli}"$@"\n`;
+	const guard = goneMessage ? goneGuard(execPath, goneMessage) : '';
+	return `#!/usr/bin/env bash\n${guard}${prelude}${flag}ELECTRON_RUN_AS_NODE=1 "${execPath}" ${requireArgs(compatPath)}${options}${cli}"$@"\n`;
 }
 
 // Windows shims are .cmd/.bat. Backslashes inside a quoted command-line argument
 // are literal — the escaping problem that forces forward slashes in NODE_OPTIONS
 // does not exist here, so the path goes in as the OS spells it.
-function windowsShim({ execPath, compatPath, cliPath = null }) {
+//
+// `setlocal` keeps the two variables to this script. The node and npm shims
+// are only run by the app's own children, but the `toolkit` shim (#764) is
+// run from a person's own cmd.exe, where a variable set by a script outlives
+// it, and every Electron app started from that window afterwards would run as
+// plain Node.
+//
+// `env` is given for the `toolkit` shim, whose paths are then written so that
+// any console can read them: see cmdPath.
+function windowsShim({ execPath, compatPath, cliPath = null, cliArgs = [], env = null }) {
+	const written = (target) => (env ? cmdPath(target, env) : target);
+	const cmdQuoted = (arg) => `"${env ? cmdPath(arg, env) : cmdEscaped(arg)}"`;
 	const flag = compatPath ? `set ${COMPAT_FLAG}=1\r\n` : '';
-	const cli = cliPath ? `"${cliPath}" ` : '';
-	return `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n${flag}"${execPath}" ${requireArgs(compatPath)}${cli}%*\r\n`;
+	const cli = cliPath ? `"${written(cliPath)}" ${quotedArgs(cliArgs, cmdQuoted)}` : '';
+	return `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n${flag}"${written(execPath)}" ${requireArgs(compatPath)}${cli}%*\r\n`;
 }
 
 // Which binary the shims, and the runner spawns in main.js, should exec (#518).
@@ -150,9 +214,11 @@ function nodeShim({ execPath, compatPath, platform = process.platform }) {
 	return build({ execPath, compatPath, forwardNodeOptions: platform === 'darwin' });
 }
 
-function cliShim({ execPath, compatPath, cliPath, platform = process.platform }) {
+// `goneMessage` is for a shim that can outlive the binary it names: see
+// goneGuard. Only a bash shim has one.
+function cliShim({ execPath, compatPath, cliPath, cliArgs = [], platform = process.platform, goneMessage = null, env = null }) {
 	const build = platform === 'win32' ? windowsShim : posixShim;
-	return build({ execPath, compatPath, cliPath, forwardNodeOptions: platform === 'darwin' });
+	return build({ execPath, compatPath, cliPath, cliArgs, forwardNodeOptions: platform === 'darwin', goneMessage, env });
 }
 
 module.exports = { nodeShim, cliShim, nodeExecPath, COMPAT_FLAG };

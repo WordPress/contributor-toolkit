@@ -125,6 +125,13 @@ const SETTINGS = {
 			return { ok: true, value };
 		}
 	},
+	// Whether a tool outside the window may change a site through the
+	// `toolkit` command (#764): create one, link a ticket, start a server.
+	// Off unless turned on. It also covers reading a site's caught mail,
+	// which can carry a password reset link: consent for a tool that asks,
+	// not a lock, since the mail is in this same file. The list of sites
+	// and a site's log need no switch.
+	toolAccess: { fallback: false, accept: acceptSwitch },
 	// The editor a file of "Changed files" opens in (#738), by its id in
 	// editor-launch.js's table, or nothing to ask each time. An id and not a
 	// path: what is launched is still the path detection finds, so an editor
@@ -169,6 +176,7 @@ function readSettings(preferences = {}) {
 		customBackground: color('customBackground'),
 		customPrimary: color('customPrimary'),
 		newSiteLocation: text('newSiteLocation'),
+		toolAccess: flag('toolAccess'),
 		editor: text('editor')
 	};
 }

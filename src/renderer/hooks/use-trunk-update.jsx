@@ -40,6 +40,9 @@ import { updateHeldReason } from '../site-menu.cjs';
 // status says, and this hook only asks for the status to be read again.
 export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, building, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, pauseWatcher, resumeWatcher, watchRebuildsOnStart, loadStatus, refreshDirty, applyDiscardToNote }) {
   const [updateState, setUpdateState] = useState('idle'); // idle | fetching | installing | building
+  // The scan for edits an update would reset is running: nothing on the page
+  // shows it, and a tool must not change the site under it (#764).
+  const [updateChecking, setUpdateChecking] = useState(false);
   // Who runs the update's build: null for the chain itself, 'resumed-watch'
   // when the watch paused for the reset rebuilds from scratch as it resumes and
   // the chain leaves the one build to it (Gutenberg, #507). Decided where the
@@ -58,6 +61,10 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
   const [dirtyError, setDirtyError] = useState(null); // failure text shown inside the dirty-tree modal
   const [updateLockfileChanged, setUpdateLockfileChanged] = useState(false);
   const [lastUpdateSummary, setLastUpdateSummary] = useState(null);
+  // Why the last update could not get trunk at all, in main's code and
+  // sentence, or null. The page says so in the terminal only; this is for a
+  // caller that is not the page (#764).
+  const [updateFailure, setUpdateFailure] = useState(null);
   const updateStartRef = useRef(null);
   const savedPatchPathRef = useRef(null);
   const isUpdating = updateState !== 'idle';
@@ -197,11 +204,15 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
     const impact = planWatchImpact({ needsInstall: false, watcherActive: watchOccupiesBuild(watchStateRef.current), watchRebuildsOnStart, wholeTree: true });
     setUpdateBuildBy(impact.buildBy);
     setUpdateWaitingOnWatch(false);
-    if (impact.pauseWatcher) await pauseWatcher();
+    // The terminal is taken before the watch is waited for, as an apply
+    // takes it: the question about the tree's edits has just been put away,
+    // and a switch started in that wait would be reset by this update.
     markTerminalRunning(true);
+    if (impact.pauseWatcher) await pauseWatcher();
     terminalKillRef.current = () => { killCurrent().catch(() => {}); };
     setUpdateLockfileChanged(false);
     setLastUpdateSummary(null);
+    setUpdateFailure(null);
     updateStartRef.current = Date.now();
     setUpdateState('fetching');
     window.api.updateTrunk(sitePath, ({ data }) => writeToTerminal(data), (res) => {
@@ -211,6 +222,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
         // read, or an update that could not fetch looks like one that was
         // never asked for.
         revealTerminal();
+        setUpdateFailure({ code: res?.code || null, error: res?.error || '' });
         finishUpdate();
         return;
       }
@@ -237,6 +249,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
     // said.
     if (updateHeld) return;
     savedPatchPathRef.current = null;
+    setUpdateChecking(true);
     try {
       const res = await window.api.isWorktreeDirty(sitePath);
       if (res && res.ok && res.dirty) {
@@ -245,7 +258,11 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
         setDirtyModalOpen(true);
         return;
       }
-    } catch {}
+    } catch {} finally {
+      // In the same render as what follows it, the dialog or the update's
+      // lock, so there is no render in which neither holds the site.
+      setUpdateChecking(false);
+    }
     beginTrunkUpdate();
   };
 
@@ -325,6 +342,8 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
   };
 
   return {
+    updateChecking,
+    updateFailure,
     updateState,
     isUpdating,
     updateHeld,
