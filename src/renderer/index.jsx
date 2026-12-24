@@ -1561,7 +1561,6 @@ function SiteRow({ sitePath, initialized, createdAt, label, projectType = null, 
       previewAttachment,
       loadTracAttachments,
       loadTicketPatches,
-      applyPreview: () => runApply(),
       leavePullRequest: () => runPrSwitch({ leaving: true }),
       startTrunkUpdate,
       readStatus: () => window.api.getSiteStatus(sitePath)
