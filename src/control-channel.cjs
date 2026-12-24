@@ -29,8 +29,8 @@ const MAX_REQUEST_BYTES = 64 * 1024;
 // How long a client that connected has to say what it wants.
 const REQUEST_TIMEOUT_MS = 5000;
 
-// The longest path a socket can have: 104 bytes on macOS and 108 on Linux,
-// with the zero that ends it. A longer one is cut short without a word.
+// The longest path a socket can have on macOS: 104 bytes, with the zero that
+// ends it. A longer one is cut short without a word.
 const MAX_SOCKET_PATH_BYTES = 103;
 
 // Every `code` a refusal can carry, for the CLI and for tests.
@@ -46,10 +46,11 @@ const REFUSAL_CODES = {
  * command, which has no other way to find it.
  *
  * On macOS and Linux it is a file in the profile directory, which is the
- * user's own, so nobody else can put a socket there first. A profile whose
- * path leaves no room for that, as a long account name on macOS does, gets a
- * file in the temporary directory, with a random name for the reason a pipe
- * has one: that directory can be shared.
+ * user's own, so nobody else can put a socket there first. On macOS a
+ * long account name leaves no room for that, and the file is in the temporary
+ * directory instead, which there is the user's own as well. Elsewhere that
+ * directory is shared, and another account could take the name once the app
+ * has quit, so a profile that deep has no command.
  *
  * A named pipe has no directory. Its name is in a namespace every account on
  * the machine shares, so a name that could be worked out from the profile
@@ -69,7 +70,7 @@ function controlEndpoint({ userData, platform = process.platform, nonce = crypto
 	// path.posix, like nodeExecPath in node-shims.cjs: the platform is
 	// injected, so the suite runs this branch on Windows too.
 	const inProfile = path.posix.join(userData, 'control.sock');
-	if (Buffer.byteLength(inProfile) <= MAX_SOCKET_PATH_BYTES) return inProfile;
+	if (platform !== 'darwin' || Buffer.byteLength(inProfile) <= MAX_SOCKET_PATH_BYTES) return inProfile;
 	return path.posix.join(tmpDir, `wpct-${nonce}.sock`);
 }
 
