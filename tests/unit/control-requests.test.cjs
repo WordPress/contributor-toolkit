@@ -662,6 +662,15 @@ test('a Trac patch whose preview the person closed is declined, and one is not p
 	behind.render(row({ patches: { attachmentsStatus: 'ok', attachments: [ATTACHMENT] } }));
 	assert.equal((await held).code, 'busy');
 	assert.deepEqual(behind.pressed, ['loadTicketPatches', 'loadTracAttachments'], 'nothing is previewed, and the site stays off screen');
+
+	// The person opened a dialog on this site while Trac was being read.
+	const late = mountedRow({ statuses: [status({ tracTicket: 62281 })] });
+	const overtaken = late.perform('site.patch.apply-latest');
+	await turn();
+	late.render(row({ patches: { attachmentsLoading: true } }));
+	late.render(row({ asking: true, patches: { attachmentsStatus: 'ok', attachments: [ATTACHMENT] } }));
+	assert.equal((await overtaken).code, 'busy');
+	assert.deepEqual(late.pressed, ['loadTicketPatches', 'loadTracAttachments']);
 });
 
 test('a patch that does not apply is refused in the page\'s words, and nothing is said to be applied', async () => {
