@@ -555,6 +555,10 @@ function confirmedApplyOutcome(matches, declined) {
  * @return {Promise<Object>} Ok once what they confirmed has ended, or a refusal.
  */
 async function confirmInWindow(ctx, { press, subject, key, matches, declined }) {
+	// Asked again here: the reads before this, a visit to Trac among them, take
+	// long enough for a command or a dialog of the person's to have begun.
+	const refused = busyRefusal(ctx.latest().snapshot);
+	if (refused) return refused;
 	// The preview is drawn only for the site on screen. A dialog up on another
 	// site is the person's to answer first: coming on screen would put this
 	// preview where that one was.
