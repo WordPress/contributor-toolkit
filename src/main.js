@@ -3223,7 +3223,7 @@ const controlActions = {
 	'sites.list': async () => {
 		const s = await getStore();
 		const siteMeta = s.get('siteMeta') || {};
-		// One branch read per site, at once: this runs when a tool asks, not
+		// A few small reads per site, at once: this runs when a tool asks, not
 		// on a timer or a render.
 		const sites = await Promise.all((s.get('sites') || []).map(async (sitePath) => {
 			const meta = siteMeta[sitePath] || {};
@@ -3232,7 +3232,9 @@ const controlActions = {
 			let branch = null;
 			try { branch = await currentBranchName(sitePath); } catch {}
 			if (!branch) branch = meta.currentBranch || TRUNK;
-			return describeSite({ sitePath, meta, branch, pullRequest: prNumberFromRef(branch), server: playgroundServers[sitePath] });
+			let appliedPatch = null;
+			try { appliedPatch = (await readWorkMeta(sitePath)).appliedPatch?.label || null; } catch {}
+			return describeSite({ sitePath, meta, branch, pullRequest: prNumberFromRef(branch), appliedPatch, server: playgroundServers[sitePath] });
 		}));
 		return { sites };
 	},

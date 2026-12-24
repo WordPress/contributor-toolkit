@@ -52,7 +52,7 @@ Each command waits until what it asked for has ended. For a new site, an update 
 
 | Command | What it does |
 | --- | --- |
-| `toolkit sites` | Lists your sites: path, project, linked ticket or issue, branch, checked-out pull request, and the dev server's address. |
+| `toolkit sites` | Lists your sites: path, project, linked ticket or issue, branch, checked-out pull request, applied patch, the dev server's address, and whether the last install, build or update failed. |
 | `toolkit log [site] [--lines N]` | Prints the end of the site's WordPress `debug.log`, the file the [Logs panel](./logs-and-debugging) shows: the last 100 lines unless told otherwise, never more than 1000 or the last 256 KB. |
 | `toolkit mail [site]` | Prints the mail the site sent and the app caught, as the [Mail panel](./mail) lists it: the newest 50, text only. Needs the switch. |
 
