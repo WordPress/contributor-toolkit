@@ -11,13 +11,14 @@ const { pathBasename } = require('./renderer/path-basename.cjs');
 /**
  * @param {Object}      root0
  * @param {string}      root0.sitePath
- * @param {Object}      [root0.meta]        The site's record in the store.
- * @param {string}      root0.branch        The branch checked out.
- * @param {number|null} [root0.pullRequest] The pull request that branch is, if it is one.
- * @param {Object}      [root0.server]      The entry in main.js's `playgroundServers`.
+ * @param {Object}      [root0.meta]         The site's record in the store.
+ * @param {string}      root0.branch         The branch checked out.
+ * @param {number|null} [root0.pullRequest]  The pull request that branch is, if it is one.
+ * @param {?string}     [root0.appliedPatch] The Trac patch applied to that branch, by its name.
+ * @param {Object}      [root0.server]       The entry in main.js's `playgroundServers`.
  * @return {Object} One entry of `sites.list`.
  */
-function describeSite({ sitePath, meta = {}, branch, pullRequest = null, server = null }) {
+function describeSite({ sitePath, meta = {}, branch, pullRequest = null, appliedPatch = null, server = null }) {
 	const project = projectTypeForSite(meta);
 	return {
 		path: sitePath,
@@ -29,7 +30,13 @@ function describeSite({ sitePath, meta = {}, branch, pullRequest = null, server 
 		workItem: meta.tracTicket ? { provider: project.workItem.provider, id: meta.tracTicket } : null,
 		branch,
 		pullRequest,
+		appliedPatch,
 		initialized: Boolean(meta.initialized),
+		// How the last install, build and update ended, for a tool that
+		// stopped waiting for one before it did.
+		installFailed: Boolean(meta.installFailed),
+		buildFailed: Boolean(meta.buildFailed),
+		updateIncomplete: Boolean(meta.updateIncomplete),
 		server: {
 			running: Boolean(server && server.child),
 			// A server that is still starting has a process and no address yet.

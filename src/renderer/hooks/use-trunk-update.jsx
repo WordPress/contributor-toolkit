@@ -40,6 +40,9 @@ import { updateHeldReason } from '../site-menu.cjs';
 // status says, and this hook only asks for the status to be read again.
 export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, building, runInstall, runScript, killCurrent, terminalStateRef, terminalKillRef, markTerminalRunning, writeToTerminal, refuseInTerminal, revealTerminal, watchStateRef, watchWaitersRef, pauseWatcher, resumeWatcher, watchRebuildsOnStart, loadStatus, refreshDirty, applyDiscardToNote }) {
   const [updateState, setUpdateState] = useState('idle'); // idle | fetching | installing | building
+  // The scan for edits an update would reset is running: nothing on the page
+  // shows it, and a tool must not change the site under it (#764).
+  const [updateChecking, setUpdateChecking] = useState(false);
   // Who runs the update's build: null for the chain itself, 'resumed-watch'
   // when the watch paused for the reset rebuilds from scratch as it resumes and
   // the chain leaves the one build to it (Gutenberg, #507). Decided where the
@@ -246,6 +249,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
     // said.
     if (updateHeld) return;
     savedPatchPathRef.current = null;
+    setUpdateChecking(true);
     try {
       const res = await window.api.isWorktreeDirty(sitePath);
       if (res && res.ok && res.dirty) {
@@ -254,7 +258,11 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
         setDirtyModalOpen(true);
         return;
       }
-    } catch {}
+    } catch {} finally {
+      // In the same render as what follows it, the dialog or the update's
+      // lock, so there is no render in which neither holds the site.
+      setUpdateChecking(false);
+    }
     beginTrunkUpdate();
   };
 
@@ -334,6 +342,7 @@ export function useTrunkUpdate({ sitePath, confirm, askFirst, installing, buildi
   };
 
   return {
+    updateChecking,
     updateFailure,
     updateState,
     isUpdating,

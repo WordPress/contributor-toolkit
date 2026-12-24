@@ -36,7 +36,7 @@ Mail is behind the switch because of what it carries: a password reset mail hold
 
 A tool can never delete a site, discard your changes, attach a patch to Trac or open a pull request. Those stay with you, in the window.
 
-Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so. While a question is open in the window, a tool that asks to change that site's files or its branch is turned away with `busy` until you have answered it. The one exception is the question about edits on trunk, which `ticket link` with `--carry` for the same ticket answers.
+Everything a tool changes is done by the app's window, as if you had pressed the button yourself, so you see it happen: the terminal shows the build, the ticket card shows the ticket. When the app has a question, such as what to do with edits you made on trunk, it asks it in the window, and the command tells the tool so. While a question is open in the window, or you have your changes open for review, a tool that asks to change that site's files or its branch is turned away with `busy` until you have answered it. The one exception is the question about edits on trunk, which `ticket link` with `--carry` for the same ticket answers.
 
 Checking out a pull request is the one change a tool cannot make by itself. A pull request is somebody else's code, and checking one out runs its install and its build. So the app opens the pull request's preview in the window, with the files it changes, and the command waits until you press its button or close it.
 
@@ -52,7 +52,7 @@ Each command waits until what it asked for has ended. For a new site, an update 
 
 | Command | What it does |
 | --- | --- |
-| `toolkit sites` | Lists your sites: path, project, linked ticket or issue, branch, checked-out pull request, and the dev server's address. |
+| `toolkit sites` | Lists your sites: path, project, linked ticket or issue, branch, checked-out pull request, applied patch, the dev server's address, and whether the last install, build or update failed. |
 | `toolkit log [site] [--lines N]` | Prints the end of the site's WordPress `debug.log`, the file the [Logs panel](./logs-and-debugging) shows: the last 100 lines unless told otherwise, never more than 1000 or the last 256 KB. |
 | `toolkit mail [site]` | Prints the mail the site sent and the app caught, as the [Mail panel](./mail) lists it: the newest 50, text only. Needs the switch. |
 
@@ -95,9 +95,10 @@ The `code` says why, so a tool can decide what to do next:
 | --- | --- |
 | `tools-not-allowed` | The switch in **Settings → Tools** is off. It is yours to turn on. |
 | `unknown-site`, `ambiguous-site` | No site, or more than one, matches what was named. `toolkit sites` lists them. |
-| `busy` | The site is in the middle of something: a build, an update, a switch, or a question the window is asking you, about this site or, for a pull request, about another. Try again when it has finished or been answered. |
+| `busy` | The site is in the middle of something: a build, an update, a switch, a question the window is asking you, or your changes open for review, in this site or, for a pull request, in another. Try again when it has finished or been answered. |
 | `declined` | The pull request's preview was closed in the window without checking it out. |
-| `site-not-open`, `window-not-ready`, `window-closed` | The app's window was not there to do it: it was closed, reloaded, or the site is still being created or deleted. Try again. |
+| `window-not-ready` | The app's window did not open in time, and nothing was started. Try again. |
+| `site-not-open`, `window-closed` | The site is not open in the app's window, or the window was closed or reloaded before it answered. What was asked for may have started: look at the window, or at `toolkit sites`, before asking again. |
 | `not-running` | The app is closed and the command could not open it. Open the app and try again. |
 | `timeout` | The app did not answer the command in time. It may still be doing what was asked: look at its window, and do not run the command again until you have. |
 | `no-folder` | `create` was given no `--folder`, and no folder for new sites is chosen in the settings. |
@@ -115,6 +116,6 @@ The `code` says why, so a tool can decide what to do next:
 
 ## Who can use it
 
-Programs on this computer that can read the app's data folder, which is yours. The command talks to the app over a local socket in that folder, not over the network, so a web page or another computer cannot reach it. On Windows it is a named pipe whose name changes each time the app starts and is only written into that folder.
+Programs on this computer that can read the app's data folder, which is yours. The command talks to the app over a local socket in that folder, not over the network, so a web page or another computer cannot reach it. On Windows it is a named pipe whose name changes each time the app starts and is only written into that folder. On macOS or Linux, when that folder's path is too long for a socket, the socket is in the temporary folder instead, under a name that changes the same way.
 
 The switch is your consent, not a lock. It is kept in the app's settings file in that same folder, so it stops a tool that asks the app, which is what a well-behaved tool does; it does not stop a program that is already able to change your files. With the switch on, `toolkit create --folder` makes a site in whatever folder the tool names.

@@ -100,7 +100,9 @@ function parseArgs(argv) {
 	for (let i = 0; i < argv.length; i += 1) {
 		const arg = argv[i];
 		if (arg === '--json') parsed.json = true;
-		else if (arg === '--help' || arg === '-h') parsed.command = parsed.command || 'help';
+		// Asked anywhere, it is a question about the command and never a run
+		// of it: `toolkit update --help` must not update a site.
+		else if (arg === '--help' || arg === '-h') return { ...parsed, command: 'help' };
 		// The next three are written by the shim, which knows which profile's
 		// app it belongs to, where it is itself, and how that app is started.
 		else if (arg === '--endpoint') parsed.endpoint = argv[i += 1] || null;
@@ -221,6 +223,15 @@ function describeServer(site) {
 	return site.server.url ? `running at ${site.server.url}` : 'starting';
 }
 
+// What went wrong last, or null. An install that failed left nothing for a
+// build to say, and an update is incomplete because of one or the other.
+function describeProblem(site) {
+	if (site.installFailed) return 'the last npm install failed';
+	if (site.buildFailed) return 'the last build failed';
+	if (site.updateIncomplete) return 'the last update has not been installed and built';
+	return null;
+}
+
 /**
  * The listing as a person reads it.
  *
@@ -233,7 +244,9 @@ function formatSites(sites) {
 		`${site.label} (${PROJECT_NAMES[site.project] || site.project})`,
 		`  Path:    ${site.path}`,
 		`  Work:    ${describeWork(site)}`,
+		...(site.appliedPatch ? [`  Patch:   ${site.appliedPatch}`] : []),
 		`  Server:  ${describeServer(site)}`,
+		...(describeProblem(site) ? [`  Problem: ${describeProblem(site)}`] : []),
 		...(site.initialized ? [] : ['  Setup:   not finished'])
 	].join('\n')).join('\n\n') + '\n';
 }
