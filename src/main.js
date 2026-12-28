@@ -4314,8 +4314,12 @@ ipcMain.handle('npm:run-script', async (event, directoryPath, scriptName, script
 			// exits 0. Started before the line is sent on, so the status the
 			// renderer reads on seeing it has the flag cleared.
 			if (buildComplete.feed(data)) {
-				mergeSiteMeta(directoryPath, { buildFailed: false }).catch((e) => {
-					logError('npm', `could not record that the watch in ${directoryPath} completed the build: ${String(e && e.message ? e.message : e)}`);
+				mergeSiteMeta(directoryPath, { buildFailed: false }).then(() => {
+					// The Terminal's watch can stay running indefinitely. Its
+					// checklist can read the stored result as soon as it is ready.
+					if (!event.sender.isDestroyed()) event.sender.send('npm:run-script:build-completed', { runId });
+				}).catch((e) => {
+					logError('npm', `could not record or report that the watch in ${directoryPath} completed the build: ${String(e && e.message ? e.message : e)}`);
 				});
 			}
 			event.sender.send('npm:run-script:log', { runId, type, data });

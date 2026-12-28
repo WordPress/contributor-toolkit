@@ -3463,7 +3463,13 @@ test('a watch that rebuilds build/ clears a failed build\'s record once it says 
 	// not a rebuild from scratch, and must not erase a build that failed
 	// beside the watch after it was first ready.
 	const event = createIpcEvent();
-	await main.invokeWith('npm:run-script', event, '/sites/gb', 'dev');
+	const { runId } = await main.invokeWith('npm:run-script', event, '/sites/gb', 'dev');
+	const notifications = [];
+	const send = event.sender.send;
+	event.sender.send = (channel, payload) => {
+		if (channel === 'npm:run-script:build-completed') notifications.push({ ...payload, buildFailed: failed('/sites/gb') });
+		send(channel, payload);
+	};
 	const watch = cp.children[cp.children.length - 1];
 	watch.stdout.emit('data', 'Watching for changes...\n');
 	await new Promise((resolve) => setImmediate(resolve));
@@ -3471,6 +3477,7 @@ test('a watch that rebuilds build/ clears a failed build\'s record once it says 
 	watch.stdout.emit('data', 'Watching for changes...\n');
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.equal(failed('/sites/gb'), true);
+	assert.deepEqual(notifications, [{ runId, buildFailed: false }]);
 });
 
 test('a watch whose completed build cannot be recorded says so in the log, and its output still arrives', async () => {
@@ -3490,6 +3497,7 @@ test('a watch whose completed build cannot be recorded says so in the log, and i
 	await new Promise((resolve) => setImmediate(resolve));
 
 	assert.deepEqual(event.sent.filter((m) => m.channel === 'npm:run-script:log').map((m) => m.payload), [{ runId, type: 'stdout', data: 'Watching for changes...\n' }]);
+	assert.equal(event.sent.some((m) => m.channel === 'npm:run-script:build-completed'), false);
 	assert.equal(logError.calls.length, 1);
 	assert.equal(logError.calls[0][0], 'npm');
 	assert.match(logError.calls[0][1], /disk full/);
