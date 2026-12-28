@@ -63,20 +63,38 @@ contextBridge.exposeInMainWorld('api', {
 		ipcRenderer.on('npm:install:done', doneHandler);
 	}
 ,
-	runNpmScript: async (dir, scriptName, scriptArgs, onLog, onDone) => {
-		const { runId } = await ipcRenderer.invoke('npm:run-script', dir, scriptName, scriptArgs || []);
+	runNpmScript: async (dir, scriptName, scriptArgs, onLog, onDone, onBuildCompleted) => {
+		let runId;
+		const earlyCompletions = new Set();
+		// The one-shot ready event can beat the invoke reply. Keep early
+		// completions until the reply tells us which run belongs to this caller.
+		const buildCompletedHandler = (_e, payload) => {
+			if (runId === undefined) { earlyCompletions.add(payload.runId); return; }
+			if (payload.runId === runId) onBuildCompleted();
+		};
+		if (onBuildCompleted) ipcRenderer.on('npm:run-script:build-completed', buildCompletedHandler);
+		try {
+			({ runId } = await ipcRenderer.invoke('npm:run-script', dir, scriptName, scriptArgs || []));
+		} catch (error) {
+			ipcRenderer.removeListener('npm:run-script:build-completed', buildCompletedHandler);
+			throw error;
+		}
 		const logHandler = (_e, payload) => {
 			if (payload.runId === runId && onLog) onLog(payload);
 		};
 		const doneHandler = (_e, payload) => {
 			if (payload.runId === runId) {
 				ipcRenderer.removeListener('npm:run-script:log', logHandler);
+				ipcRenderer.removeListener('npm:run-script:build-completed', buildCompletedHandler);
 				ipcRenderer.removeListener('npm:run-script:done', doneHandler);
 				if (onDone) onDone(payload);
 			}
 		};
 		ipcRenderer.on('npm:run-script:log', logHandler);
 		ipcRenderer.on('npm:run-script:done', doneHandler);
+		const completedEarly = earlyCompletions.has(runId);
+		earlyCompletions.clear();
+		if (completedEarly) onBuildCompleted();
 		return { runId };
 	}
 ,

@@ -93,6 +93,8 @@ export function useSiteScripts({ sitePath, appendNpm, ensureStick, loadStatus, o
     // terminal: setup-steps holds the failure back while `building` is set.
     if (name === 'build') setBuilding(true);
     if (track) { currentRunIdRef.current = null; stopRequestedRef.current = false; }
+    // The decoupled watch (track: false) reloads status at its own ready point.
+    const onBuildCompleted = track ? loadStatus : undefined;
     return window.api.runNpmScript(sitePath, name, args, ({ data }) => {
       if (mirrorToNpm) appendNpm(data);
       if (onLog) onLog(data);
@@ -109,7 +111,7 @@ export function useSiteScripts({ sitePath, appendNpm, ensureStick, loadStatus, o
       }
       if (track) currentRunIdRef.current = null;
       if (onDone) onDone({ code });
-    }).then(({ runId }) => {
+    }, onBuildCompleted).then(({ runId }) => {
       if (track) currentRunIdRef.current = runId;
       if (onStart) onStart(runId);
     }).catch((error) => {

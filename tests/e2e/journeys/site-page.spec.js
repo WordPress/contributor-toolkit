@@ -81,6 +81,61 @@ test( 'a build that failed in an earlier session still reads as failed, though b
 	await expect( steps.nth( 3 ).getByRole( 'button', { name: 'Start dev server and finish the wizard', exact: true } ) ).toBeDisabled();
 } );
 
+test( 'a watch started in the Toolkit Terminal completes the setup build without a focus change (#821)', async ( { session } ) => {
+	const site = await makeSite( session );
+	Object.assign( site.settings.siteMeta[ site.dir ], { projectType: 'gutenberg', skipInitWizard: false } );
+	// Use the real npm runner and site store. The tiny scripts avoid compiling
+	// Gutenberg on every PR, but leave the same marker and keep the watch alive.
+	const buildScript = path.join( site.dir, 'build.cjs' );
+	fs.writeFileSync( path.join( site.dir, 'package.json' ), JSON.stringify( {
+		name: 'toolkit-checklist-build', version: '1.0.0',
+		scripts: { build: 'node build.cjs', dev: 'node watch.cjs' },
+	} ) );
+	fs.writeFileSync( buildScript, 'const = 1;\n' );
+	fs.writeFileSync( path.join( site.dir, 'watch.cjs' ), `
+		require('./build.cjs');
+		const fs = require('node:fs');
+		let ready = false;
+		setInterval(() => {
+			if (ready || !fs.existsSync('allow-ready')) return;
+			ready = true;
+			console.log('Watching for changes...');
+		}, 25);
+	` );
+
+	const { page } = await session.start( site.settings );
+	const steps = page.getByRole( 'region', { name: 'Initial setup checklist', exact: true } ).getByRole( 'listitem' );
+	const build = steps.nth( 2 );
+	await build.getByRole( 'button', { name: 'Run full build', exact: true } ).click();
+	const terminal = ui.tray( page, 'Terminal' );
+	await expect( terminal.locator( '.xterm-rows' ) ).toContainText( 'npm run build exited with code 1' );
+	await expect( build.getByText( 'Failed', { exact: true } ) ).toBeVisible();
+
+	fs.writeFileSync( buildScript, `
+		const fs = require('node:fs');
+		fs.mkdirSync('build/scripts/block-library', { recursive: true });
+		fs.writeFileSync('build/scripts/block-library/index.min.js', '');
+	` );
+	const input = ui.terminalInput( page );
+	await input.pressSequentially( 'npm run dev' );
+	await input.press( 'Enter' );
+	await expect.poll( () => fs.existsSync( path.join( site.dir, 'build', 'scripts', 'block-library', 'index.min.js' ) ) ).toBe( true );
+	await expect( build.getByText( 'Failed', { exact: true } ) ).toBeVisible();
+	await page.evaluate( () => {
+		window.focusEventsSinceWatchReady = 0;
+		window.addEventListener( 'focus', () => window.focusEventsSinceWatchReady++ );
+	} );
+	fs.writeFileSync( path.join( site.dir, 'allow-ready' ), '' );
+	await expect( terminal.locator( '.xterm-rows' ) ).toContainText( 'Watching for changes' );
+	await expect.poll( () => session.readSettings().siteMeta[ site.dir ].buildFailed ).toBe( false );
+
+	// INVARIANT — the persisted change reaches the checklist while the watch
+	// is still running, without a window focus event to reload site status.
+	await expect( build.getByText( 'Completed', { exact: true } ) ).toBeVisible();
+	await expect( steps.nth( 3 ).getByRole( 'button', { name: 'Start dev server and finish the wizard', exact: true } ) ).toBeEnabled();
+	expect( await page.evaluate( () => window.focusEventsSinceWatchReady ) ).toBe( 0 );
+} );
+
 test( 'a site whose code is old says so, why it matters, and has the way to update it beside what it says', async ( { session } ) => {
 	// A site the app only knows from its list: with no repository to read
 	// the date from, it keeps the one it was told, which is forty days old.

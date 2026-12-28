@@ -12,8 +12,9 @@ import { useCallback, useEffect, useState } from 'react';
 // ending, a ticket linked, left, switched or moved onto trunk, a ticket's
 // work deleted when that leaves the checkout on trunk, an apply, a revert or
 // a pull request switch landing on disk and again ending however it ends, an
-// update, the setup chain, and the window coming back into focus while the
-// site is the one on screen.
+// update, the setup chain, the build watch saying it is watching after a
+// rebuild, and the window coming back into focus while the site is the one on
+// screen.
 //
 // `loadStatus` returns the status as well as storing it. The setup chain
 // re-probes when a clone finishes and decides from that read, which React has

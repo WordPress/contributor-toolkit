@@ -570,8 +570,31 @@ test('runNpmScript returns the run id to the caller', async () => {
 	assert.deepEqual(await api.runNpmScript('/sites/wp', 'build', [], () => {}, () => {}), { runId: 'r1' });
 });
 
-// Both run kinds subscribe only after the invoke has answered with an id, so
-// anything the child writes before that answer reaches no callback. `startServer`
+test('runNpmScript delivers an early build completion only to its own run and unsubscribes at exit', async () => {
+	const reply = Promise.withResolvers();
+	const { api, ipcRenderer } = loadPreload({ invokeResults: { 'npm:run-script': () => reply.promise } });
+	const channel = 'npm:run-script:build-completed';
+	let completions = 0;
+	const starting = api.runNpmScript('/sites/gb', 'dev', [], null, null, () => completions++);
+
+	ipcRenderer.emit(channel, { runId: 'other' });
+	ipcRenderer.emit(channel, { runId: 'watch' });
+	reply.resolve({ runId: 'watch' });
+	assert.deepEqual(await starting, { runId: 'watch' });
+	assert.equal(completions, 1);
+
+	ipcRenderer.emit('npm:run-script:done', { runId: 'watch', code: 0 });
+	assert.equal(ipcRenderer.listenerCount(channel), 0);
+});
+
+test('runNpmScript removes its completion listener when the start rejects', async () => {
+	const { api, ipcRenderer } = loadPreload({ invokeResults: { 'npm:run-script': () => { throw new Error('forced failure'); } } });
+	await assert.rejects(api.runNpmScript('/sites/gb', 'dev', [], null, null, () => {}), /forced failure/);
+	assert.equal(ipcRenderer.listenerCount('npm:run-script:build-completed'), 0);
+});
+
+// The install and script log/done listeners still subscribe after the invoke
+// has answered with an id, so early output reaches no log callback. `startServer`
 // in the same file does the opposite deliberately ("Invoke AFTER listeners are
 // attached so early logs/URL are captured"), which is what the fix would look
 // like here. Left as a note rather than a test: asserting the current ordering
