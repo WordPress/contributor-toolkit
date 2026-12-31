@@ -198,3 +198,22 @@ test( 'a Gutenberg site is tagged, works on a GitHub issue under issue/, and tur
 	await page.getByRole( 'button', { name: 'Hide', exact: true } ).click();
 	await expect( page.getByText( 'Ticket #62281 cannot be linked to' ) ).toHaveCount( 0 );
 } );
+
+test( 'a branch lost after the issue check decision cannot be recreated unchecked', async ( { session } ) => {
+	const site = await makeSite( session, { origin: true } );
+	site.settings.siteMeta[ site.dir ].projectType = 'gutenberg';
+	const { app, page } = await session.start( site.settings );
+	await app.evaluate( ( { ipcMain } ) => {
+		// The last snapshot still includes the branch. Git no longer has it.
+		ipcMain.removeHandler( 'branches:list' );
+		ipcMain.handle( 'branches:list', () => ( {
+			ok: true, current: 'trunk', branches: [ { ref: 'issue/7', ticketId: 7 } ],
+		} ) );
+		ipcMain.removeHandler( 'github:is-pull-request' );
+		ipcMain.handle( 'github:is-pull-request', () => ( { ok: true, pullRequest: true, fixes: [] } ) );
+	} );
+	await ui.issueField( page ).fill( '7' );
+	await ui.linkIssueButton( page ).click();
+	await expect( page.getByRole( 'alert' ).filter( { hasText: 'The issue branch is gone. Link the issue again to check the number.' } ) ).toBeVisible();
+	expect( branches( site.dir ) ).toEqual( [ 'trunk' ] );
+} );

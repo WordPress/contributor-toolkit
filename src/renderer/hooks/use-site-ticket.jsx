@@ -120,6 +120,7 @@ export function useSiteTicket({ sitePath, workItem, branchPrefix, tracTicket, se
           const parsedRef = workItem.parseRef(String(ref));
           setBlockedByTrunkWork({
             ref: String(ref),
+            resumeOnly: options?.resumeOnly,
             canCarry: Boolean(res.canCarry),
             files: typeof res.files === 'number' ? res.files : null,
             ticket: res.ticket || (parsedRef.ok ? parsedRef.id : null)
@@ -160,6 +161,7 @@ export function useSiteTicket({ sitePath, workItem, branchPrefix, tracTicket, se
   // issues a refusal offers both come through here, because a pull request's
   // "Fixes #N" can name another pull request (#748).
   const linkChecked = useCallback(async (ref) => {
+    let resumeOnly = false;
     if (issueToCheck(workItem, ref) !== null) {
       setTicketSaving(true);
       setTicketError('');
@@ -172,7 +174,8 @@ export function useSiteTicket({ sitePath, workItem, branchPrefix, tracTicket, se
         // that then makes the branch again. So it is read again now; a read
         // that fails returns null, which waives nothing.
         id = issueToCheck(workItem, ref, await loadBranches(), branchPrefix);
-        if (id !== null) answer = await window.api.isPullRequest(sitePath, id);
+        resumeOnly = id === null;
+        if (!resumeOnly) answer = await window.api.isPullRequest(sitePath, id);
       } catch {
         // Only a broken channel throws here; main answers every GitHub failure
         // itself and logs it. Either way, no answer means the link goes ahead.
@@ -186,7 +189,7 @@ export function useSiteTicket({ sitePath, workItem, branchPrefix, tracTicket, se
         return;
       }
     }
-    return saveTicket(ref);
+    return saveTicket(ref, resumeOnly ? { resumeOnly } : undefined);
   }, [saveTicket, workItem, branchPrefix, sitePath, loadBranches]);
   // Called from a button's onClick too, so the event it passes is ignored.
   const linkTicket = useCallback(() => linkChecked(ticketInput), [linkChecked, ticketInput]);
@@ -247,7 +250,7 @@ export function useSiteTicket({ sitePath, workItem, branchPrefix, tracTicket, se
     // state, and the discard has already succeeded — a failure here is about
     // that checkout. PR refs never go through the ticket parser.
     if (target.kind === 'pr') await retryPrSwitchRef.current?.();
-    else await saveTicket(target.ref);
+    else await saveTicket(target.ref, target.resumeOnly ? { resumeOnly: true } : undefined);
   }, [sitePath, saveTicket, onClearSwitchNotices, applyDiscardToNote]);
 
   // "Save them as a patch, then start clean" — one chosen outcome, not two
