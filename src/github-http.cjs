@@ -53,6 +53,14 @@ function wireLog(line) {
  * so its `_hcc` cookie authorises the download; net does not send session
  * cookies unless asked, hence the explicit flag.
  *
+ * `timeoutMs` is for a lookup whose answer the app can carry on without (#747),
+ * such as whether an issue number is a pull request: on a network that is
+ * connected but cannot reach GitHub, the default held the contributor for the
+ * full 15 seconds before the app carried on anyway. A request the app cannot
+ * do without (opening a pull request, signing in, the linked pull request list)
+ * keeps the default, so a slow network fails as unreachable rather than cut
+ * short.
+ *
  * @param {string}  method
  * @param {string}  url
  * @param {Object}  [headers]
@@ -61,6 +69,7 @@ function wireLog(line) {
  * @param {string}  [opts.token]             Sent as `Authorization: Bearer`; omitted entirely when absent.
  * @param {string}  [opts.partition]
  * @param {boolean} [opts.useSessionCookies]
+ * @param {number}  [opts.timeoutMs]         How long to wait before giving up; REQUEST_TIMEOUT_MS when absent.
  * @return {Promise<{status: number, headers: Object, body: string}>}
  */
 function httpRequest(method, url, headers = {}, opts = {}) {
@@ -70,6 +79,7 @@ function httpRequest(method, url, headers = {}, opts = {}) {
 	const netImpl = opts.net || require('electron').net;
 	const setTimeoutImpl = opts.setTimeout || setTimeout;
 	const clearTimeoutImpl = opts.clearTimeout || clearTimeout;
+	const timeoutMs = opts.timeoutMs || REQUEST_TIMEOUT_MS;
 	return new Promise((resolve, reject) => {
 		let settled = false;
 		const finish = (fn, arg) => { if (!settled) { settled = true; fn(arg); } };
@@ -101,8 +111,8 @@ function httpRequest(method, url, headers = {}, opts = {}) {
 
 		const timer = setTimeoutImpl(() => {
 			try { request.abort(); } catch {}
-			finish(reject, new Error(`Timed out after ${REQUEST_TIMEOUT_MS}ms`));
-		}, REQUEST_TIMEOUT_MS);
+			finish(reject, new Error(`Timed out after ${timeoutMs}ms`));
+		}, timeoutMs);
 
 		request.on('response', (response) => {
 			const chunks = [];

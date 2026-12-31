@@ -135,6 +135,33 @@ test('issueToCheck asks about what a GitHub-issue site would link, and nothing e
 	assert.strictEqual(issueToCheck(workItemProvider('trac'), '71234'), null);
 });
 
+// Linking a number that already has a branch goes back to the work on it, as
+// the branch list's switch does without asking.
+test('issueToCheck does not ask about a number that already has its branch on the site (#747)', () => {
+	const gutenberg = workItemProvider('github-issue', GB);
+	const branches = [{ ref: 'issue/4496', ticketId: 4496 }, { ref: 'issue/70001', ticketId: 70001 }];
+	assert.strictEqual(issueToCheck(gutenberg, '4496', branches, 'issue/'), null);
+	assert.strictEqual(issueToCheck(gutenberg, 'https://github.com/WordPress/gutenberg/issues/70001', branches, 'issue/'), null);
+	// Any other number is still asked about, and so is every number when the
+	// branch list could not be read, or the site's prefix is not known.
+	assert.strictEqual(issueToCheck(gutenberg, '71234', branches, 'issue/'), 71234);
+	assert.strictEqual(issueToCheck(gutenberg, '4496', [], 'issue/'), 4496);
+	assert.strictEqual(issueToCheck(gutenberg, '4496', null, 'issue/'), 4496);
+	assert.strictEqual(issueToCheck(gutenberg, '4496', branches), 4496);
+	assert.strictEqual(issueToCheck(gutenberg, '4496'), 4496);
+});
+
+// The link would make a new issue/N beside these rather than go back to them,
+// so the number on them waives nothing.
+test('issueToCheck still asks when the only branch with the number is not the one the link would switch to (#747)', () => {
+	const gutenberg = workItemProvider('github-issue', GB);
+	// What branches:list reports for each: it reads the number out of any
+	// ticket/ or issue/ branch, leading zeros and all.
+	assert.strictEqual(issueToCheck(gutenberg, '7', [{ ref: 'issue/0007', ticketId: 7 }], 'issue/'), 7);
+	assert.strictEqual(issueToCheck(gutenberg, '4496', [{ ref: 'ticket/4496', ticketId: 4496 }], 'issue/'), 4496);
+	assert.strictEqual(issueToCheck(gutenberg, '4496', [{ ref: 'pr/4496', ticketId: null }], 'issue/'), 4496);
+});
+
 test('pullRequestRefusal refuses only on a clear pull-request answer, and says where a pull request goes', () => {
 	const told = { message: '#71234 is a pull request, not an issue, and its description does not say which issue here it fixes. To test it, use Check out a pull request.', issues: [] };
 	assert.deepStrictEqual(pullRequestRefusal(71234, { ok: true, pullRequest: true }), told);

@@ -19,8 +19,9 @@ import { issueToCheck, issuesOnOffer, pullRequestRefusal } from '../github-issue
 // `setTicketBehindTrunk` are the status's own values for the linked ticket,
 // which a switch sets ahead of the status being read again. `metaPatchRef`
 // tells the window's site list, `onClearSwitchNotices` clears the last
-// switch's progress line, and `workItem` is what this project calls a ticket
-// and how it reads one.
+// switch's progress line, `workItem` is what this project calls a ticket
+// and how it reads one, and `branchPrefix` is what its links name a branch
+// with.
 //
 // A switch can put a parked pull request back, which is the apply chain's
 // work (useApplyPatch), and that hook is called further down the site's view
@@ -33,7 +34,7 @@ import { issueToCheck, issuesOnOffer, pullRequestRefusal } from '../github-issue
 // should read. For the same reason `setTicketError` and
 // `setBlockedByTrunkWork` are handed out: the apply chain refuses a switch
 // and raises the loose-edits question in this hook's words.
-export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote }) {
+export function useSiteTicket({ sitePath, workItem, branchPrefix, tracTicket, setTracTicket, setTicketBehindTrunk, metaPatchRef, loadStatus, onClearSwitchNotices, reprobeAfterBranchChange, applyDiscardToNote }) {
   const [ticketInput, setTicketInput] = useState('');
   const [ticketError, setTicketError] = useState('');
   // The pull-request refusal that named the issues it fixes (#748). Whether
@@ -71,12 +72,19 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
 
   // Deliberately not part of loadStatus: that one is called after every long
   // operation, and the branch list only changes when a ticket is linked,
-  // resumed or deleted — the three paths that call this themselves.
+  // resumed or deleted — the three paths that call this themselves. The issue
+  // field's check calls it too, and decides from what it returns: the
+  // branches it read, or null when the read failed (#747).
   const loadBranches = useCallback(async () => {
     try {
       const res = await window.api.listBranches(sitePath);
-      if (res?.ok) setTicketBranches({ current: res.current, branches: res.branches || [] });
+      if (res?.ok) {
+        const branches = res.branches || [];
+        setTicketBranches({ current: res.current, branches });
+        return branches;
+      }
     } catch {}
+    return null;
   }, [sitePath]);
   useEffect(()=>{ loadBranches(); }, [loadBranches]);
 
@@ -112,6 +120,7 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
           const parsedRef = workItem.parseRef(String(ref));
           setBlockedByTrunkWork({
             ref: String(ref),
+            resumeOnly: options?.resumeOnly,
             canCarry: Boolean(res.canCarry),
             files: typeof res.files === 'number' ? res.files : null,
             ticket: res.ticket || (parsedRef.ok ? parsedRef.id : null)
@@ -152,13 +161,21 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
   // issues a refusal offers both come through here, because a pull request's
   // "Fixes #N" can name another pull request (#748).
   const linkChecked = useCallback(async (ref) => {
-    const id = issueToCheck(workItem, ref);
-    if (id !== null) {
+    let resumeOnly = false;
+    if (issueToCheck(workItem, ref) !== null) {
       setTicketSaving(true);
       setTicketError('');
+      let id = null;
       let answer = null;
       try {
-        answer = await window.api.isPullRequest(sitePath, id);
+        // The number's own branch waives the check (#747), but the list on
+        // screen is only as new as the last link, resume or delete made here.
+        // A branch deleted in a terminal since would still waive it, for a link
+        // that then makes the branch again. So it is read again now; a read
+        // that fails returns null, which waives nothing.
+        id = issueToCheck(workItem, ref, await loadBranches(), branchPrefix);
+        resumeOnly = id === null;
+        if (!resumeOnly) answer = await window.api.isPullRequest(sitePath, id);
       } catch {
         // Only a broken channel throws here; main answers every GitHub failure
         // itself and logs it. Either way, no answer means the link goes ahead.
@@ -172,8 +189,8 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
         return;
       }
     }
-    return saveTicket(ref);
-  }, [saveTicket, workItem, sitePath]);
+    return saveTicket(ref, resumeOnly ? { resumeOnly } : undefined);
+  }, [saveTicket, workItem, branchPrefix, sitePath, loadBranches]);
   // Called from a button's onClick too, so the event it passes is ignored.
   const linkTicket = useCallback(() => linkChecked(ticketInput), [linkChecked, ticketInput]);
   const linkOfferedIssue = useCallback((issue) => linkChecked(String(issue)), [linkChecked]);
@@ -233,7 +250,7 @@ export function useSiteTicket({ sitePath, workItem, tracTicket, setTracTicket, s
     // state, and the discard has already succeeded — a failure here is about
     // that checkout. PR refs never go through the ticket parser.
     if (target.kind === 'pr') await retryPrSwitchRef.current?.();
-    else await saveTicket(target.ref);
+    else await saveTicket(target.ref, target.resumeOnly ? { resumeOnly: true } : undefined);
   }, [sitePath, saveTicket, onClearSwitchNotices, applyDiscardToNote]);
 
   // "Save them as a patch, then start clean" — one chosen outcome, not two

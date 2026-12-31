@@ -55,6 +55,18 @@ const MAX_COMMIT_LOOKUPS = 4;
 const CLOCK_SKEW_TOLERANCE_MS = 10 * 60 * 1000;
 
 /**
+ * How long the pull-request check on the issue field waits for GitHub (#747).
+ *
+ * Its answer only catches a mistake, and any failure already links anyway, so
+ * the full request timeout bought nothing but a wait: on a network that is
+ * connected but cannot reach GitHub (a Contributor Day sign-in page, a proxy
+ * that drops requests), linking an issue stalled for 15 seconds before going
+ * ahead. Three seconds still leaves a slow connection that does reach GitHub
+ * room to answer one small request, and turns the stall into a short pause.
+ */
+const PULL_REQUEST_CHECK_TIMEOUT_MS = 3000;
+
+/**
  * The date of a pull request's most recent commit, or null when it cannot be
  * read (issue #281).
  *
@@ -331,7 +343,7 @@ async function isPullRequest(number, deps = {}) {
 	const repo = deps.repo || REPO;
 	let res;
 	try {
-		res = await get(`https://api.github.com/repos/${repo}/issues/${number}`, { Accept: 'application/vnd.github+json' });
+		res = await get(`https://api.github.com/repos/${repo}/issues/${number}`, { Accept: 'application/vnd.github+json' }, { timeoutMs: PULL_REQUEST_CHECK_TIMEOUT_MS });
 	} catch (e) {
 		return { known: false, reason: `offline: ${String(e && e.message ? e.message : e)}` };
 	}
@@ -342,4 +354,4 @@ async function isPullRequest(number, deps = {}) {
 	return { known: true, pullRequest, fixes: pullRequest ? issuesClosedBy(json.body, repo) : [] };
 }
 
-module.exports = { MAX_COMMIT_LOOKUPS, fetchLinkedPrs, isPullRequest, httpGet };
+module.exports = { MAX_COMMIT_LOOKUPS, PULL_REQUEST_CHECK_TIMEOUT_MS, fetchLinkedPrs, isPullRequest, httpGet };

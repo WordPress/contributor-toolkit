@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
-const { httpGet, fetchLinkedPrs, isPullRequest, MAX_COMMIT_LOOKUPS } = require('../../src/github-prs');
+const { httpGet, fetchLinkedPrs, isPullRequest, MAX_COMMIT_LOOKUPS, PULL_REQUEST_CHECK_TIMEOUT_MS } = require('../../src/github-prs');
+const { REQUEST_TIMEOUT_MS } = require('../../src/github-http.cjs');
 const { pickLatest } = require('../../src/latest-patch.cjs');
 
 // A stand-in for Electron's `net`: request() hands back an EventEmitter whose
@@ -78,6 +79,48 @@ test('httpGet settles once: a timeout after a successful response is a no-op', a
 	assert.strictEqual(res.body, 'ok');
 	// The promise is already resolved; firing the timer must not throw or change it.
 	assert.doesNotThrow(() => fire());
+});
+
+/**
+ * A GitHub that never answers, behind the real httpGet: the request is made,
+ * nothing comes back, and the test fires the timer itself. `delays` records
+ * how long each request was told to wait (#747).
+ *
+ * @return {{get: Function, delays: number[], fire: Function, aborted: () => boolean}}
+ */
+function unreachableGitHub() {
+	const delays = [];
+	let fire = null;
+	let aborted = false;
+	const net = { request() {
+		const req = new EventEmitter();
+		req.setHeader = () => {};
+		req.abort = () => { aborted = true; };
+		req.end = () => {}; // never responds
+		return req;
+	} };
+	const get = (url, headers, opts) => httpGet(url, headers, {
+		...opts,
+		net,
+		setTimeout: (cb, ms) => { fire = cb; delays.push(ms); return 1; },
+		clearTimeout: () => {}
+	});
+	return { get, delays, fire: () => fire(), aborted: () => aborted };
+}
+
+test('httpGet waits the full timeout by default, and opts.timeoutMs when a caller gives one (#747)', async () => {
+	const full = unreachableGitHub();
+	const waited = full.get('https://x', {});
+	full.fire();
+	await assert.rejects(waited, new RegExp(`Timed out after ${REQUEST_TIMEOUT_MS}ms`));
+	assert.deepStrictEqual(full.delays, [REQUEST_TIMEOUT_MS]);
+
+	const short = unreachableGitHub();
+	const cut = short.get('https://x', {}, { timeoutMs: 1234 });
+	short.fire();
+	await assert.rejects(cut, /Timed out after 1234ms/);
+	assert.deepStrictEqual(short.delays, [1234]);
+	assert.strictEqual(short.aborted(), true);
 });
 
 // --- fetchLinkedPrs completeness (Copilot #136 #3) -----------------------
@@ -427,4 +470,27 @@ test('isPullRequest says it could not tell, and why, for anything short of a cle
 		assert.strictEqual(result.known, false);
 		assert.match(result.reason, reason);
 	}
+});
+
+// On a network that is connected but cannot reach GitHub, the check used to
+// hold the link for the full request timeout before letting it go ahead (#747).
+// The list of linked pull requests is an answer the contributor is waiting on,
+// so it keeps the full timeout.
+test('isPullRequest gives up after a short timeout and says it could not tell, while the linked list keeps the full one (#747)', async () => {
+	assert.ok(PULL_REQUEST_CHECK_TIMEOUT_MS < REQUEST_TIMEOUT_MS);
+
+	const gh = unreachableGitHub();
+	const answer = isPullRequest(71234, { repo: 'WordPress/gutenberg', httpGet: gh.get });
+	assert.deepStrictEqual(gh.delays, [PULL_REQUEST_CHECK_TIMEOUT_MS]);
+	gh.fire();
+	const result = await answer;
+	assert.strictEqual(result.known, false);
+	assert.match(result.reason, new RegExp(`^offline: Timed out after ${PULL_REQUEST_CHECK_TIMEOUT_MS}ms`));
+	assert.strictEqual(gh.aborted(), true);
+
+	const list = unreachableGitHub();
+	const listed = fetchLinkedPrs(123, { httpGet: list.get });
+	assert.deepStrictEqual(list.delays, [REQUEST_TIMEOUT_MS]);
+	list.fire();
+	assert.strictEqual((await listed).status, 'offline');
 });

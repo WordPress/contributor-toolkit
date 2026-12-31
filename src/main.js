@@ -3578,6 +3578,11 @@ ipcMain.handle('sites:set-ticket', async (event, sitePath, ref, options) => with
 			progress.flush();
 		}
 	} else {
+		// The field skipped GitHub only to resume existing work (#747).
+		// A branch lost since branches:list cannot authorize a new link.
+		if (options?.resumeOnly) {
+			return { ok: false, error: __('The issue branch is gone. Link the issue again to check the number.') };
+		}
 		// Starting a ticket from another ticket parks that one first; from trunk
 		// the loose edits ride along into the new branch (that is deliberate —
 		// "I started editing, then realised which ticket this is").
