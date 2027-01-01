@@ -232,7 +232,8 @@ test( 'the open site\'s two processes are fully translatable, in the header and 
 	// answered by stand-ins, as in dev-server.spec.js, and the test says what
 	// the main process would say.
 	const URL = 'http://127.0.0.1:9400/';
-	const site = await makeSite( session );
+	const trunkDate = new Date().toISOString();
+	const site = await makeSite( session, { trunkDate } );
 	const { app, page } = await session.start( site.settings, { lang: 'en-XA' } );
 	await app.evaluate( ( { ipcMain } ) => {
 		const answers = {
@@ -266,11 +267,14 @@ test( 'the open site\'s two processes are fully translatable, in the header and 
 	// By the site's name in its own, which is not translated: the tray is a
 	// part of the window of the same kind (#558).
 	const details = page.getByRole( 'complementary', { name: /e2e-site/ } ).filter( { visible: true } );
-	// What is the machine's, or the server's own, in the details: the
-	// folder, the dates, which are found by the year in them, the name the
-	// server's admin has, and the dots that stand for its password.
-	const year = String( new Date().getFullYear() );
-	const inDetails = async () => ( await unwrapped( details ) ).filter( ( text ) => text !== site.dir && ! text.includes( year ) && text !== 'admin' && ! /^•+$/.test( text ) );
+	// The site was created yesterday, but trunk was committed today. Around
+	// New Year they can fall in different years. Match only the two dates
+	// the renderer formats, so untranslated text containing a year still fails.
+	const dates = await page.evaluate( ( { created, trunk } ) => [
+		new Date( created ).toLocaleString(),
+		new Date( trunk ).toLocaleDateString( undefined, { year: 'numeric', month: 'short', day: 'numeric' } ),
+	], { created: site.settings.siteMeta[ site.dir ].createdAt, trunk: trunkDate } );
+	const inDetails = async () => ( await unwrapped( details ) ).filter( ( text ) => text !== site.dir && ! dates.includes( text ) && text !== 'admin' && ! /^•+$/.test( text ) );
 	// A sentence with something put into it: the sentence is translated and
 	// what is put in is not.
 	const said = ( sentence, value ) => pseudoLocalize( sentence ).replace( /%[sd]/, value );
